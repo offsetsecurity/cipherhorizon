@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -538,7 +539,7 @@ func (p *prober) enumerateLegacy(ctx context.Context, v wire.Version, small bool
 			}
 			break
 		}
-		if sh.Version != v || !contains(remaining, sh.Suite) {
+		if sh.Version != v || !slices.Contains(remaining, sh.Suite) {
 			p.note("%s: server answered outside the offer (version %s, suite 0x%04X); enumeration stopped", v, sh.Version, sh.Suite)
 			break
 		}
@@ -629,7 +630,7 @@ func (p *prober) enumerateTLS13(ctx context.Context, small bool) *tls13Enum {
 			break
 		}
 		sh := p.exchange(ctx, h).serverHello()
-		if sh == nil || !sh.HelloRetryRequest && sh.SelectedVersion != wire.VersionTLS13 || !contains(remaining, sh.Suite) {
+		if sh == nil || !sh.HelloRetryRequest && sh.SelectedVersion != wire.VersionTLS13 || !slices.Contains(remaining, sh.Suite) {
 			break
 		}
 		e.suites = append(e.suites, sh.Suite)
@@ -655,7 +656,7 @@ func (p *prober) enumerateTLS13(ctx context.Context, small bool) *tls13Enum {
 			break
 		}
 		sh := p.exchange(ctx, h).serverHello()
-		if sh == nil || !sh.HasKeyShare || !contains(gremaining, sh.KeyShareGroup) {
+		if sh == nil || !sh.HasKeyShare || !slices.Contains(gremaining, sh.KeyShareGroup) {
 			break
 		}
 		e.groups = append(e.groups, sh.KeyShareGroup)
@@ -692,7 +693,7 @@ func (p *prober) enumerateCurves(ctx context.Context, v wire.Version, suite uint
 			return 0, false
 		}
 		ke, err := wire.ParseServerKeyExchange("ECDHE", false, f.flight.ServerKeyExchange)
-		if err != nil || ke.ExplicitCurve || !contains(groups, ke.CurveID) {
+		if err != nil || ke.ExplicitCurve || !slices.Contains(groups, ke.CurveID) {
 			return 0, false
 		}
 		return ke.CurveID, true

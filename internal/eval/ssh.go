@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -64,7 +65,7 @@ type sshCtx struct {
 func mergeOrdered(a, b []string) []string {
 	out := append([]string(nil), a...)
 	for _, x := range b {
-		if !contains(out, x) {
+		if !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
@@ -154,7 +155,7 @@ var sshRules = []sshRule{
 		citations:   []Citation{citRFC8332, citOpenSSH88, citSP800131A},
 		remediation: "Remove ssh-rsa from HostKeyAlgorithms in sshd_config; keep rsa-sha2-512 and rsa-sha2-256, which use the same key.",
 		check: func(c *sshCtx) []hit {
-			if contains(c.alg.HostKey, "ssh-rsa") || contains(c.alg.HostKey, "ssh-rsa-cert-v01@openssh.com") {
+			if slices.Contains(c.alg.HostKey, "ssh-rsa") || slices.Contains(c.alg.HostKey, "ssh-rsa-cert-v01@openssh.com") {
 				return one("ssh-rsa is advertised: a client that asks for it gets a SHA-1 signature.")
 			}
 			return nil
@@ -186,7 +187,7 @@ var sshRules = []sshRule{
 	{id: "SSH.CIPHER-NONE", title: "No encryption (the none cipher) is offered", category: "cipher", severity: Critical, evidence: Observed,
 		citations: []Citation{citRFC4253}, remediation: "Remove none from Ciphers in sshd_config.",
 		check: func(c *sshCtx) []hit {
-			if contains(c.ciphers, "none") {
+			if slices.Contains(c.ciphers, "none") {
 				return one("The none cipher is advertised.")
 			}
 			return nil
@@ -216,7 +217,7 @@ var sshRules = []sshRule{
 	{id: "SSH.MAC-NONE", title: "No integrity protection (the none MAC) is offered", category: "mac", severity: Critical, evidence: Observed,
 		citations: []Citation{citRFC4253}, remediation: "Remove none from MACs in sshd_config.",
 		check: func(c *sshCtx) []hit {
-			if contains(c.macs, "none") {
+			if slices.Contains(c.macs, "none") {
 				return one("The none MAC is advertised.")
 			}
 			return nil
@@ -252,7 +253,7 @@ var sshRules = []sshRule{
 		citations:   []Citation{citOpenSSH74},
 		remediation: "Use Compression delayed (zlib@openssh.com) or no, so unauthenticated clients cannot reach the decompressor.",
 		check: func(c *sshCtx) []hit {
-			if contains(c.comp, "zlib") {
+			if slices.Contains(c.comp, "zlib") {
 				return one("zlib is advertised: compression starts before the client has authenticated.")
 			}
 			return nil
@@ -265,7 +266,7 @@ var sshRules = []sshRule{
 				return nil
 			}
 			var why []string
-			if contains(c.ciphers, "chacha20-poly1305@openssh.com") {
+			if slices.Contains(c.ciphers, "chacha20-poly1305@openssh.com") {
 				why = append(why, "chacha20-poly1305@openssh.com")
 			}
 			cbc := pick(c.ciphers, registry.KindCipher, func(a registry.Algorithm) bool { return a.Mode == "CBC" })
@@ -457,7 +458,7 @@ func sshSections(c *sshCtx, findings []Finding, conf *Conformance) []Section {
 			if f.Section != id && (id != SecVulnerabilities || len(f.Labels) == 0) {
 				continue
 			}
-			if !contains(s.Findings, f.ID) {
+			if !slices.Contains(s.Findings, f.ID) {
 				s.Findings = append(s.Findings, f.ID)
 			}
 			if f.Severity.Rank() < worst.Rank() {
@@ -491,7 +492,7 @@ func sshSections(c *sshCtx, findings []Finding, conf *Conformance) []Section {
 			}
 		}
 		// SSH-1 is a protocol finding whatever the other stages did.
-		if id == SecSSHVersion && contains(s.Findings, "SSH.PROTOCOL-1") {
+		if id == SecSSHVersion && slices.Contains(s.Findings, "SSH.PROTOCOL-1") {
 			s.Status = StatusProblem
 		}
 		out = append(out, s)
@@ -503,7 +504,7 @@ func sshAttacks(findings []Finding) []AttackView {
 	by := map[string][]string{}
 	for _, f := range findings {
 		for _, l := range f.Labels {
-			if !contains(by[l], f.ID) {
+			if !slices.Contains(by[l], f.ID) {
 				by[l] = append(by[l], f.ID)
 			}
 		}
@@ -538,7 +539,7 @@ func sshReadiness(c *sshCtx) Readiness {
 		r.Level = LevelUndetermined
 	case len(pq) == 0:
 		r.Level = LevelExposed
-	case n != nil && n.Kex != "" && contains(pq, n.Kex) && (n.Completed || n.Evidence == sshprobe.EvidenceComputed):
+	case n != nil && n.Kex != "" && slices.Contains(pq, n.Kex) && (n.Completed || n.Evidence == sshprobe.EvidenceComputed):
 		r.Level = LevelHybridNeg
 		if !n.Completed {
 			keyEv = Inferred
@@ -594,7 +595,7 @@ func sshReadiness(c *sshCtx) Readiness {
 func sshPQHostKeys(rep *sshprobe.Report) []string {
 	var out []string
 	for _, k := range rep.HostKeys {
-		if k.PQ && !contains(out, k.Type) {
+		if k.PQ && !slices.Contains(out, k.Type) {
 			out = append(out, k.Type)
 		}
 	}
@@ -617,7 +618,7 @@ func sshAuthDimension(rep *sshprobe.Report, pqKeys []string) Dimension {
 		case k.Curve != "":
 			label += " " + k.Curve
 		}
-		if !contains(algs, label) {
+		if !slices.Contains(algs, label) {
 			algs = append(algs, label)
 		}
 	}

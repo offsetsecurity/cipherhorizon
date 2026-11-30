@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -289,7 +290,7 @@ func attacks(findings []Finding) []AttackView {
 	by := map[string][]string{}
 	for _, f := range findings {
 		for _, l := range f.Labels {
-			if !contains(by[l], f.ID) {
+			if !slices.Contains(by[l], f.ID) {
 				by[l] = append(by[l], f.ID)
 			}
 		}
@@ -311,15 +312,6 @@ func attacks(findings []Finding) []AttackView {
 		out = append(out, AttackView{Name: a.name, Status: "not-tested", Why: a.why})
 	}
 	return out
-}
-
-func contains(ss []string, s string) bool {
-	for _, x := range ss {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func referenceData(now time.Time) []RefInfo {

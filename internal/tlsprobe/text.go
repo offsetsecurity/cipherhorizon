@@ -9,12 +9,7 @@ import (
 	"github.com/offsetsecurity/cipherhorizon/internal/tlsprobe/registry"
 )
 
-// WriteText renders the report for a person. It states what was observed and the
-// registry facts attached to it (IANA's Recommended flag, export/anonymous/NULL
-// properties); it passes no verdicts. Evaluation is a separate layer.
-func (r *Report) WriteText(w io.Writer) error { return r.WriteTextWith(w, Annotations{}) }
-
-// Annotations add a caller's words to the rows WriteText prints, such as the evaluation's strength
+// Annotations add a caller's words to the rows WriteTextWith prints, such as the evaluation's strength
 // of each suite and group (PRD-010 REQ-STR-5). This package passes no verdicts itself; a nil
 // function adds nothing.
 type Annotations struct {
@@ -22,7 +17,10 @@ type Annotations struct {
 	Group func(g GroupResult) string
 }
 
-// WriteTextWith is WriteText with annotations.
+// WriteTextWith renders the report for a person. It states what was observed and the
+// registry facts attached to it (IANA's Recommended flag, export/anonymous/NULL
+// properties), plus the caller's annotations; it passes no verdicts. Evaluation is a
+// separate layer.
 func (r *Report) WriteTextWith(w io.Writer, a Annotations) error {
 	o := &out{w: w, ann: a}
 	r.writeText(o)

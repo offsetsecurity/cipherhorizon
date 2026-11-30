@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,7 +75,7 @@ func acceptedSuites(m []tlsprobe.SuiteResult) string {
 	var versions []string
 	for _, s := range m {
 		distinct[s.Name] = true
-		if !contains(versions, s.Version) {
+		if !slices.Contains(versions, s.Version) {
 			versions = append(versions, s.Version)
 		}
 	}
