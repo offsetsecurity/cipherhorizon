@@ -84,24 +84,39 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 		nosni.ServerName = ""
 		attempts = append(attempts, attempt{"no-sni", nosni})
 	}
+	// Whether the server asked each attempt for a client certificate: crypto/tls asks only once the
+	// server has proved its key (keyProvenBeforeFailure), so a server that then refuses the empty
+	// certificate has still shown that it holds the key.
+	asked := make([]bool, len(attempts))
+	for i := range attempts {
+		ask := attempts[i].cfg.GetClientCertificate
+		attempts[i].cfg.GetClientCertificate = func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			asked[i] = true
+			if ask != nil {
+				return ask(cri)
+			}
+			return &tls.Certificate{}, nil
+		}
+	}
 
 	var (
-		results    []CertResult
-		negotiated *Negotiated
-		firstErr   error
-		firstDone  bool
-		byLeaf     = map[string]int{}
-		defaultFP  string
-		noSNI      string
-		noSNIState *tls.ConnectionState
-		noSNIKey   string
-		noSNIErr   error
+		results     []CertResult
+		negotiated  *Negotiated
+		firstErr    error
+		firstDone   bool
+		byLeaf      = map[string]int{}
+		defaultFP   string
+		noSNI       string
+		noSNIState  *tls.ConnectionState
+		noSNIKey    string
+		noSNIProven bool
 	)
 	for i, a := range attempts {
 		if ctx.Err() != nil {
 			break
 		}
 		state, err := p.handshake(ctx, a.cfg)
+		proven := err == nil || keyProvenBeforeFailure(asked[i], state)
 		if i == 0 {
 			negotiated = negotiatedFrom(state, err)
 			firstErr, firstDone = err, true
@@ -119,19 +134,19 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 		}
 		if a.source == "no-sni" {
 			// Judged after the raw chains are in: the default handshake may have failed.
-			noSNIState, noSNIKey, noSNIErr = state, key, err
+			noSNIState, noSNIKey, noSNIProven = state, key, proven
 			continue
 		}
 		if idx, seen := byLeaf[key]; seen {
 			results[idx].Source += ", " + a.source
 			p.mergeRevocation(&results[idx], state)
-			if err == nil {
+			if proven {
 				results[idx].KeyUnproven = false
 			}
 			continue
 		}
 		byLeaf[key] = len(results)
-		results = append(results, p.describeChain(ctx, a.source, state, err == nil))
+		results = append(results, p.describeChain(ctx, a.source, state, proven))
 	}
 
 	// Chains Go's TLS client could not reach (suites it does not offer, or a
@@ -186,7 +201,7 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 			noSNI = "same"
 		} else {
 			noSNI = "different"
-			r := p.describeChain(ctx, "no-sni", noSNIState, noSNIErr == nil)
+			r := p.describeChain(ctx, "no-sni", noSNIState, noSNIProven)
 			r.NoSNI = true
 			results = append(results, r)
 		}
@@ -261,6 +276,19 @@ func (p *prober) handshake(ctx context.Context, cfg *tls.Config) (*tls.Connectio
 	}
 	st := tc.ConnectionState()
 	return &st, nil
+}
+
+// keyProvenBeforeFailure reports whether a handshake the server asked a client certificate of had
+// already proved, before it could fail for lack of one, that the server holds its certificate's key.
+// crypto/tls asks for the client certificate only after it has checked the server's signature: in
+// TLS 1.3 its CertificateVerify (and its Finished), in TLS 1.2 the signature over an ECDHE
+// ServerKeyExchange. A TLS 1.2 RSA key exchange signs nothing, so there only a completed handshake
+// proves the key; crypto/tls offers no other TLS 1.2 key exchange.
+func keyProvenBeforeFailure(asked bool, st *tls.ConnectionState) bool {
+	if !asked || st == nil {
+		return false
+	}
+	return st.Version == tls.VersionTLS13 || strings.HasPrefix(tls.CipherSuiteName(st.CipherSuite), "TLS_ECDHE_")
 }
 
 func negotiatedFrom(st *tls.ConnectionState, err error) *Negotiated {

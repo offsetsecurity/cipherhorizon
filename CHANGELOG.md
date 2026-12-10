@@ -38,9 +38,11 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Hostile scanned servers.** Certificate chains are cut to 16 certificates before analysis. The weak-key tests stop
   when a scan is cancelled or times out, and RSA keys over 16384 bits (more than OpenSSL accepts) are neither tested
   nor used to check signatures; when a served key is left untested the `KEY.*` checks read *not checked*. The CRL
-  cache has a 128 MiB budget by retained size. A certificate seen only without a completed handshake (`keyUnproven`
-  in the report) never joins a system on its own and raises the shared-key DROWN finding at Low. A server that
-  requires a client certificate never completes a handshake with the scanner, so its certificates read unproven.
+  cache has a 128 MiB budget by retained size. A certificate the server has not proved it holds the key of
+  (`keyUnproven` in the report: seen only in a raw flight, or in a handshake that failed before the server signed
+  anything) never joins a system on its own and raises the shared-key DROWN finding at Low. A server that requires
+  a client certificate refuses the scanner only after it has signed its key exchange in TLS 1.3 or TLS 1.2 ECDHE,
+  so its certificates read proven; behind a TLS 1.2 RSA key exchange they read unproven.
 - **Work an input can cause is bounded.** PDF line wrapping, merging observations into the evidence graph,
   certificate path building, the problem list of a systems CSV import and the root-store changes on the
   certificate list no longer grow faster than their input.
@@ -72,6 +74,11 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - A fix's page no longer shows the word "null" under its cards once the fix is *Fixed* or *Closed*. The Overview
   no longer shows it either when no endpoint has been judged against a standard yet, for example before the
   first scan finishes, and neither does a chart tooltip that has no second line or hint.
+- A fix for a missing or weak HSTS header is verified only by a scan that read an HTTP response, never by one whose
+  HTTP request went unanswered or that found the service not answering with HTTP. An HTTP request that times out
+  or is reset before a byte comes back now leaves the HTTP section *inconclusive*, as a failed connection does,
+  instead of *not applicable*; a service that answers with something else, or closes the connection without a
+  word, is still not HTTP.
 
 ### Upgrade notes
 

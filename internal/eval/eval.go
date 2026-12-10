@@ -175,8 +175,9 @@ type Check struct {
 }
 
 // CheckedAbsent says whether ev shows the finding id to be absent because something looked: its check
-// ran and found nothing, or the area it is about does not exist on the service. A check that was not
-// run, or ran and proved nothing, is not absence. The findings that have a check only when found (the
+// ran and found nothing, or the area it is about does not exist on the service (except for an HTTP
+// finding, which only an HTTP response read shows gone). A check that was not run, or ran and proved
+// nothing, is not absence. The findings that have a check only when found (the
 // readiness ones) count as absent only when none of the sections they are worked out from proved
 // nothing; a finding of unknown origin, only when no section did.
 func CheckedAbsent(ev Evaluation, id string) bool {
@@ -187,6 +188,12 @@ func CheckedAbsent(ev Evaluation, id string) bool {
 	}
 	for _, c := range ev.Checks {
 		if c.ID == id {
+			// An HTTP finding is gone only when an HTTP response was read and lacked it: "not
+			// applicable" there means the service did not answer with HTTP this time, which says
+			// nothing about the header it sent before.
+			if strings.HasPrefix(id, "HTTP.") {
+				return c.Result == "not-found"
+			}
 			return c.Result == "not-found" || c.Result == "not-applicable"
 		}
 	}
