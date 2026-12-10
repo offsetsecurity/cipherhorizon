@@ -295,10 +295,13 @@ type CertResult struct {
 	// NoSNI marks the chain returned to a handshake without server_name, when it
 	// differs from the SNI chain.
 	NoSNI bool `json:"noSni,omitempty"`
-	// KeyUnproven is set when no handshake that showed this chain completed, so
-	// the server never proved it holds the leaf's private key: anyone can send a
-	// copy of a public certificate. Chains read from raw flights are always
-	// unproven. Use KeyProven, which also reads reports written before this field.
+	// KeyUnproven is set when no handshake that showed this chain proved that the
+	// server holds the leaf's private key: anyone can send a copy of a public
+	// certificate. A handshake proves it by completing, or by reaching the
+	// server's request for a client certificate after a signed key exchange (TLS
+	// 1.3, or TLS 1.2 ECDHE), as a server that requires one does before it refuses
+	// the scanner. Chains read from raw flights are always unproven. Use
+	// KeyProven, which also reads reports written before this field.
 	KeyUnproven bool `json:"keyUnproven,omitempty"`
 	// OCSPStaple is the raw stapled OCSP response (base64), at most 64 KiB.
 	OCSPStaple string `json:"ocspStaple,omitempty"`

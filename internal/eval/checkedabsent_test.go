@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/offsetsecurity/cipherhorizon/internal/eval"
+	"github.com/offsetsecurity/cipherhorizon/internal/pki/pkitest"
 	"github.com/offsetsecurity/cipherhorizon/internal/tlsprobe"
 )
 
@@ -39,6 +40,46 @@ func TestCheckedAbsentJudgesReadinessByItsOwnSections(t *testing.T) {
 			t.Errorf("%s: CheckedAbsent(%s) = %v, want %v", c.name, c.id, got, c.want)
 		}
 	}
+}
+
+// An HTTP finding is gone only when an HTTP response was read without it. A request that got no
+// answer proves nothing, and neither does a service that did not answer with HTTP this time: it
+// says nothing about the header it sent before.
+func TestCheckedAbsentNeedsAnHTTPResponseForAnHTTPFinding(t *testing.T) {
+	hsts := []string{"HTTP.NO-HSTS", "HTTP.HSTS-DISABLED", "HTTP.HSTS-SHORT", "HTTP.HSTS-INVALID", "HTTP.HSTS-NO-SUBDOMAINS"}
+	for _, c := range []struct {
+		name  string
+		stage *tlsprobe.Stage // nil: the HTTP check ran and read a full HSTS header
+		want  bool
+	}{
+		{"read a full header", nil, true},
+		{"no answer", &tlsprobe.Stage{Name: tlsprobe.StageHTTP, Outcome: tlsprobe.OutcomeInconclusive,
+			Reason: "no answer to the HTTP request: i/o timeout"}, false},
+		{"not HTTP this time", &tlsprobe.Stage{Name: tlsprobe.StageHTTP, Outcome: tlsprobe.OutcomeSkipped, ReasonCode: tlsprobe.ReasonNotApplicable,
+			Reason: "the service did not answer with an HTTP response"}, false},
+	} {
+		f := newPKI(t)
+		rep := v2(chainResult("tls-default", f.inter.Leaf(t, pkitest.LeafOpts{SCTs: sctOK}), f.inter.Cert))
+		if c.stage != nil {
+			for i := range rep.Stages {
+				if rep.Stages[i].Name == tlsprobe.StageHTTP {
+					rep.Stages[i] = *c.stage
+				}
+			}
+			rep.HSTSHeader, rep.HSTS = nil, nil
+		}
+		ev := evalAt(rep, epoch, f.stores)
+		for _, id := range hsts {
+			if got := eval.CheckedAbsent(ev, id); got != c.want {
+				t.Errorf("%s: CheckedAbsent(%s) = %v, want %v", c.name, id, got, c.want)
+			}
+		}
+	}
+}
+
+func TestCheckedAbsentFoundIsNeverAbsent(t *testing.T) {
+	good := func(id string) eval.Section { return eval.Section{ID: id, Status: eval.StatusGood} }
+
 	// Found is never absent, whatever the sections say.
 	ev := eval.Evaluation{Findings: []eval.Finding{{ID: "PQC.HNDL-EXPOSED"}}, Sections: []eval.Section{good(eval.SecKeyExchange)}}
 	if eval.CheckedAbsent(ev, "PQC.HNDL-EXPOSED") {
