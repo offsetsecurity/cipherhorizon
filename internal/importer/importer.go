@@ -2,7 +2,7 @@
 // estate graph can hold, in four layers that are applied in a fixed order and tested
 // separately (ENG-HANDOFF-002 D9):
 //
-//  1. limits: size, nesting depth, node count and string length, checked on a token stream
+//  1. limits: size, nesting depth, node count, string length and number size, checked on a token stream
 //     before anything is built in memory (SECARCH-001 SR-01);
 //  2. schema: the document is validated against the specification's schema for the version it
 //     declares, 1.6 or 1.7 (ADR-0017);
@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
@@ -34,12 +35,19 @@ type Limits struct {
 	MaxDepth      int // nesting of arrays and objects
 	MaxNodes      int // JSON values in total
 	MaxString     int // bytes in one string
+	MaxNumber     int // bytes in one number
+	MaxExponent   int // magnitude of the exponent a number is written with (the 400 in 1e400 or 1e-400)
 	MaxComponents int // components, counting nested ones
 }
 
 // DefaultLimits are generous for real documents (the largest sample seen, a source scan of
 // Keycloak, is 60 KB) and small enough that a hostile one cannot exhaust memory.
-var DefaultLimits = Limits{MaxBytes: 32 << 20, MaxDepth: 64, MaxNodes: 1_000_000, MaxString: 1 << 20, MaxComponents: 200_000}
+//
+// The schema validator reads every number as an exact fraction, so the work one number costs it
+// grows with its length and its exponent: 1e999999 alone takes tens of milliseconds. Written the
+// usual way, a 64-bit integer or a float64 is at most 24 bytes with an exponent within -324 to
+// 308, so the number limits refuse nothing either can hold.
+var DefaultLimits = Limits{MaxBytes: 32 << 20, MaxDepth: 64, MaxNodes: 1_000_000, MaxString: 1 << 20, MaxNumber: 64, MaxExponent: 400, MaxComponents: 200_000}
 
 // Error is a document refusal that is safe to show to the person who uploaded it.
 type Error struct {
@@ -92,9 +100,9 @@ type Doc struct {
 	Components   int
 }
 
-// CheckLimits applies only the limits layer: size, nesting depth, value count and string
-// length, walking the token stream without building the document. Run it before decoding any
-// untrusted JSON into a CycloneDX BOM.
+// CheckLimits applies only the limits layer: size, nesting depth, value count, string length
+// and number size, walking the token stream without building the document. Run it before
+// decoding any untrusted JSON into a CycloneDX BOM.
 func CheckLimits(raw []byte, lim Limits) error {
 	if len(raw) > lim.MaxBytes {
 		return &Error{Stage: "limits", Message: fmt.Sprintf("the document is %d bytes; the limit is %d", len(raw), lim.MaxBytes)}
@@ -156,8 +164,8 @@ func countComponents(cs *[]cdx.Component) int {
 	return n
 }
 
-// scan walks the token stream and enforces depth, node count and string length without
-// building the document.
+// scan walks the token stream and enforces depth, node count, string length and number size
+// without building the document.
 func scan(raw []byte, lim Limits) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -187,6 +195,17 @@ func scan(raw []byte, lim Limits) error {
 		case string:
 			if len(t) > lim.MaxString {
 				return &Error{Stage: "limits", Message: fmt.Sprintf("a string in the document is longer than %d bytes", lim.MaxString)}
+			}
+		case json.Number:
+			if len(t) > lim.MaxNumber {
+				return &Error{Stage: "limits", Message: fmt.Sprintf("a number in the document is longer than %d bytes", lim.MaxNumber)}
+			}
+			// The decoder has checked the number's syntax, so anything after an e or E is the
+			// exponent: an optional sign and digits.
+			if i := strings.IndexAny(string(t), "eE"); i >= 0 {
+				if e, err := strconv.Atoi(string(t[i+1:])); err != nil || e > lim.MaxExponent || e < -lim.MaxExponent {
+					return &Error{Stage: "limits", Message: fmt.Sprintf("a number in the document has an exponent outside -%d to %d", lim.MaxExponent, lim.MaxExponent)}
+				}
 			}
 		}
 	}

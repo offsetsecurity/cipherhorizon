@@ -169,11 +169,11 @@ func (s *Served) MissingIssuer(stores ...*Store) (missing bool, issuerDN string,
 	return true, top.Issuer.String(), top.IssuingCertificateURL
 }
 
-// MaxRSAKeyBits is the largest RSA key whose signatures are checked, the limit
-// crypto/tls applies to the keys a server presents. The cost of a check grows
-// with the square of the modulus size, and a served chain is hostile input, so
-// a signature by a larger key is treated as one that does not verify.
-const MaxRSAKeyBits = 8192
+// MaxRSAKeyBits is the largest RSA key whose signatures are checked, the
+// largest OpenSSL verifies with. The cost of a check grows with the square of
+// the modulus size, and a served chain is hostile input, so a signature by a
+// larger key is treated as one that does not verify, as such a client would.
+const MaxRSAKeyBits = 16384
 
 // rsaTooLarge reports whether c carries an RSA key over MaxRSAKeyBits.
 func rsaTooLarge(c *x509.Certificate) bool {

@@ -34,6 +34,7 @@ func TestShellEngineIsHardened(t *testing.T) {
 	if f, loop, on := strings.Index(capFile, "set -f"), strings.Index(capFile, `for nm in $(`), strings.Index(capFile, "set +f"); f < 0 || f > loop || on < loop {
 		t.Error("sh: the names loop in cap_file must run with globbing off (set -f … set +f)")
 	}
+	// Where queries run from is checked by TestShellEngineQueriesIgnoreTheWorkingDirectory.
 
 	ps, err := Engine("cipherhorizon-inventory.ps1")
 	if err != nil {

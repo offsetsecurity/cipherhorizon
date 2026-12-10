@@ -35,10 +35,10 @@ type Weakness struct {
 	Detail string `json:"detail"`
 }
 
-// MaxRSABits is the largest RSA modulus the tests take on, the limit crypto/tls puts on the keys
-// whose signatures it verifies. The tests on a larger modulus cost far more and no client would
-// accept such a key, so they are not run on one.
-const MaxRSABits = 8192
+// MaxRSABits is the largest RSA modulus the tests take on: the largest OpenSSL and
+// golang.org/x/crypto/ssh accept. Their cost grows with the modulus and crypto/x509 sets no upper
+// limit, so they are not run on a larger one, and no key in use is larger.
+const MaxRSABits = 16384
 
 // RSATooLarge reports whether pub is an RSA key over MaxRSABits.
 func RSATooLarge(pub crypto.PublicKey) bool {

@@ -644,38 +644,52 @@ func replaceWith(path, src, why string) (string, error) {
 			}
 		}
 	}
-	tmp := path + ".restoring"
-	if err := copyFile(src, tmp); err != nil {
-		_ = os.Remove(tmp)
+	tmp, err := copyFile(src, path)
+	if err != nil {
 		return moved, err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return moved, err
 	}
-	return moved, restrictFile(path)
+	return moved, nil
 }
 
-// copyFile copies src to dst (created owner-only) and syncs it to disk.
-func copyFile(src, dst string) error {
+// copyFile copies src to a new owner-only file next to path, syncs it to disk and returns its name.
+// The folder may belong to the service account while root restores into it, so the file is created
+// exclusively under an unpredictable name ("<path>.restoring-<random>"): nothing planted there
+// beforehand, such as a link to another file, can redirect the write. Its mode is set through the
+// open file, not by name, for the same reason.
+func copyFile(src, path string) (string, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close() //nolint:errcheck // read-only
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".restoring-*")
 	if err != nil {
-		return err
+		return "", err
+	}
+	tmp := out.Name()
+	fail := func(err error) (string, error) {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := out.Chmod(0o600); err != nil && !errors.Is(err, os.ErrPermission) {
+		return fail(err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
+		return fail(err)
 	}
 	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		return err
+		return fail(err)
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return tmp, nil
 }
 
 // keepFailedUpgrades is how many copies of a database whose upgrade failed are kept for diagnosis.

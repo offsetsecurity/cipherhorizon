@@ -64,7 +64,8 @@ func Wrap(spans []Span, maxW float64) []Line {
 	}
 	for _, t := range toks {
 		s := spans[t.span]
-		w := Width(s.Font, s.Size, t.text)
+		u := units(s.Font, t.text)
+		w := float64(u) * s.Size / 1000
 		sp := 0.0
 		if t.space && len(cur.pieces) > 0 {
 			sp = Width(s.Font, s.Size, " ")
@@ -73,20 +74,25 @@ func Wrap(spans []Span, maxW float64) []Line {
 			flush()
 			sp = 0
 		}
-		// A word wider than the whole line is cut into pieces that fit.
-		for w > maxW && utf8.RuneCountInString(t.text) > 1 {
+		// A word wider than the whole line is cut into pieces that fit. What is
+		// left of it is measured by taking each cut off its width, not by
+		// measuring the rest again, so a long word costs time in step with its
+		// length.
+		for w > maxW && moreThanOneRune(t.text) {
 			cut := fitPrefix(s, t.text, maxW-cur.Width)
 			if cut == "" {
 				flush()
 				cut = fitPrefix(s, t.text, maxW)
 			}
-			cw := Width(s.Font, s.Size, cut)
+			cu := units(s.Font, cut)
+			cw := float64(cu) * s.Size / 1000
 			cur.pieces = append(cur.pieces, piece{span: t.span, text: cut, x: cur.Width, w: cw})
 			cur.Width += cw
 			cur.Size = max(cur.Size, s.Size)
 			flush()
 			t.text = t.text[len(cut):]
-			w = Width(s.Font, s.Size, t.text)
+			u -= cu
+			w = float64(u) * s.Size / 1000
 		}
 		cur.pieces = append(cur.pieces, piece{span: t.span, text: t.text, x: cur.Width + sp, w: w, space: sp > 0})
 		cur.Width += sp + w
@@ -96,15 +102,24 @@ func Wrap(spans []Span, maxW float64) []Line {
 	return lines
 }
 
+// moreThanOneRune is utf8.RuneCountInString(s) > 1 without counting every rune.
+func moreThanOneRune(s string) bool {
+	_, n := utf8.DecodeRuneInString(s)
+	return n < len(s)
+}
+
 // fitPrefix is the longest prefix of s (at least one rune) no wider than w.
+// The width is a running total, one rune at a time, so the cost is in step
+// with the length of the prefix, however many zero-width runes it holds.
 func fitPrefix(sp Span, s string, w float64) string {
-	end := 0
-	for i, r := range s {
-		next := i + utf8.RuneLen(r)
-		if Width(sp.Font, sp.Size, s[:next]) > w {
+	end, u := 0, 0
+	for end < len(s) {
+		_, n := utf8.DecodeRuneInString(s[end:])
+		u += units(sp.Font, s[end:end+n])
+		if float64(u)*sp.Size/1000 > w {
 			break
 		}
-		end = next
+		end += n
 	}
 	if end == 0 && w > 0 {
 		_, n := utf8.DecodeRuneInString(s)

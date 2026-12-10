@@ -16,11 +16,18 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   per-address limits check and count an attempt in one step, so a burst of requests sent at once can no longer get
   past the five-failure account lock or the per-address limits. The same counting covers the setup code, password
   changes and the password confirmation for turning sign-in off. `SECURITY.md` now states the real limits.
+- **Windows service token.** `service install --token` keeps the token in the registry key
+  `HKLM\SYSTEM\CurrentControlSet\Services\CipherHorizon\Secrets`, which only SYSTEM, Administrators and the
+  service can read, instead of in the service's command line, which any local user can read. On a service
+  installed by an earlier version, `service stop` or `service start`, run as administrator, moves the token there;
+  `service status` warns until then, and the token should be replaced afterwards. The command line keeps
+  `--token-from-registry` in its place, so the service never runs without its token, even under an older program.
 - **Inventory script.** The Linux script runs every query from `/`, runs Python isolated (`-I`) and runs `go version`
   with `GOTOOLCHAIN=local`, so nothing in the folder it is started from can change what runs. Engine 3.0.1.
 - **Secrets in host inventory.** Signatures no longer collect password, passphrase and similar settings (Dovecot,
-  PostgreSQL, Postfix, MySQL, BIND), and the server withholds the value of any such setting in an uploaded facts
-  file, so a file from an older script cannot store one either. Signature database 2026.11.22.
+  PostgreSQL, Postfix, MySQL, BIND), and the server withholds the value of a setting named as a password,
+  passphrase, secret or private key in an uploaded facts file, so a file from an older script cannot store one
+  either. Signature database 2026.11.22.
 - **Verified means a check saw it.** A fix, renewal or SSH baseline is recorded as met only when a scan's check
   actually ran: a scan that saw no certificate, could not read an advertised host key or could not read the RSA host
   key no longer verifies anything. A renewal must be shown on every endpoint that ever served the old certificate,
@@ -28,10 +35,22 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Scan targets.** A scan target must be an IP address without a zone or a valid host name everywhere (CLI, MCP tools
   and server), as the web API already required, and a scope domain matches only host names. The HSTS request refuses
   a host with control characters.
-- **Hostile scanned servers.** Certificate chains are cut to 16 certificates before analysis, weak-key tests stop when
-  a scan is cancelled or times out, and RSA keys over 8192 bits are neither tested nor used to check signatures. The
-  CRL cache has a 128 MiB budget by retained size. A certificate seen only without a completed handshake
-  (`keyUnproven` in the report) never joins a system on its own and raises the shared-key DROWN finding at Low.
+- **Hostile scanned servers.** Certificate chains are cut to 16 certificates before analysis. The weak-key tests stop
+  when a scan is cancelled or times out, and RSA keys over 16384 bits (more than OpenSSL accepts) are neither tested
+  nor used to check signatures; when a served key is left untested the `KEY.*` checks read *not checked*. The CRL
+  cache has a 128 MiB budget by retained size. A certificate seen only without a completed handshake (`keyUnproven`
+  in the report) never joins a system on its own and raises the shared-key DROWN finding at Low. A server that
+  requires a client certificate never completes a handshake with the scanner, so its certificates read unproven.
+- **Work an input can cause is bounded.** PDF line wrapping, merging observations into the evidence graph,
+  certificate path building, the problem list of a systems CSV import and the root-store changes on the
+  certificate list no longer grow faster than their input.
+- **Imports** (CycloneDX upload and host ingest) refuse a number longer than 64 characters or with an exponent
+  outside ±400, before the schema is checked.
+- **MCP.** Ad-hoc `tls_scan` and `ssh_scan` calls share a limit on scans at once (`serve`: its
+  `--max-concurrent-scans`, default 2; `cipherhorizon mcp`: 2) and run for at most 10 minutes; `domain_find` runs
+  one at a time. A call over the limit waits.
+- **Restoring a database** (`db restore`, and the restore after a failed upgrade) writes through a file it creates
+  itself, never through a link left in the data folder.
 
 ### Changed
 
@@ -42,6 +61,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   `eval/18`: the latest stored scans are evaluated again on upgrade.
 - `tls scan`, `ssh scan` and the MCP scan tools refuse zoned IPv6 addresses and non-ASCII host names (use the
   `xn--` form), which the web API already refused.
+- `GET /api/v1/systems/{id}/observations` returns at most 1,000 rows per request. When more exist, the
+  `X-Next-After` header gives the id to pass as `after=` for the next page; `limit=` asks for fewer.
 - Releases in the `0.x` series are no longer flagged "Pre-release" on GitHub. From the next release they become
   "Latest", and the container image gets the `latest` and `<major>.<minor>` tags. Only release candidates
   (`-rc.N`) are pre-releases. `0.x` can still change options and the API at a minor release.
@@ -58,6 +79,10 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   from existing scan observations: one query, quick.
 - The graph projection version changes, so the first start rebuilds the derived graph from stored reports and runs
   correlation again; on a large database this takes as long as a rebuild.
+- **Windows service with `--token`:** upgrade as documented (as administrator: `service stop`, copy the program,
+  `service start`), which moves the token into the registry, then replace it: uninstall, and install with a new
+  `--token`. To go back to 0.10.0 or earlier, uninstall and install the older version with `--token`; the older
+  program refuses the service's new command line.
 
 ## [0.10.0] - 2026-11-18
 

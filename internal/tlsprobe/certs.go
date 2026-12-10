@@ -286,15 +286,28 @@ func negotiatedFrom(st *tls.ConnectionState, err error) *Negotiated {
 	return n
 }
 
+// maxTestedRSABits is the largest RSA modulus the weak-key tests run on (weakkey.MaxRSABits).
+const maxTestedRSABits = weakkey.MaxRSABits
+
+// keyTestable reports whether the weak-key tests run on the key of the certificate at position i
+// of a served chain. The server decides how many certificates it sends and how large their keys
+// are, and an elliptic-curve search alone costs about half a second per key, so the tests run only
+// on the first pki.MaxServedCerts (all a chain analysis reads), only on RSA keys up to
+// maxTestedRSABits, and not once the scan's time is up. A key left untested has no KeyTests, and
+// the evaluation then shows the weak-key checks as not checked rather than passed.
+func keyTestable(ctx context.Context, i int, pub any) bool {
+	return i < pki.MaxServedCerts && ctx.Err() == nil && !weakkey.RSATooLarge(pub)
+}
+
 // describeChain describes a presented chain, keeps its raw bytes for
 // evaluation, and checks its name. Trust against the bundled root stores is
 // decided in evaluation, from the raw certificates; the OS store is consulted
 // here only when Options.OSTrust is set. proven says whether the handshake
 // that showed the chain completed, proving the server holds the leaf's key.
 //
-// At most pki.MaxServedCerts certificates are described. The weak-key tests
-// stop when ctx ends: the keys not yet tested are left without results and the
-// report is marked incomplete.
+// At most pki.MaxServedCerts certificates are described. The weak-key tests run
+// on the keys keyTestable allows and stop when ctx ends: the keys not tested are
+// left without results, noted, and a scan cut short is marked incomplete.
 func (p *prober) describeChain(ctx context.Context, source string, st *tls.ConnectionState, proven bool) CertResult {
 	chain := st.PeerCertificates
 	if len(chain) > pki.MaxServedCerts {
@@ -302,16 +315,23 @@ func (p *prober) describeChain(ctx context.Context, source string, st *tls.Conne
 		chain = chain[:pki.MaxServedCerts]
 	}
 	res := CertResult{Source: source, KeyUnproven: !proven}
-	for _, c := range chain {
+	untested := 0
+	for i, c := range chain {
 		ci := describeCert(c)
-		if weakkey.RSATooLarge(c.PublicKey) {
-			p.note("%s: %q has an RSA key of %d bits, more than the %d-bit limit; the weak-key tests were not run on it",
-				source, ci.Subject, ci.PublicKey.Bits, weakkey.MaxRSABits)
+		if keyTestable(ctx, i, c.PublicKey) {
+			ci.KeyTests = TestKeyContext(ctx, c.PublicKey)
 		}
-		if ci.KeyTests = TestKeyContext(ctx, c.PublicKey); ci.KeyTests == nil {
-			p.incomplete.Store(true)
+		if ci.KeyTests == nil {
+			untested++
+			if ctx.Err() != nil {
+				p.incomplete.Store(true)
+			}
 		}
 		res.Chain = append(res.Chain, ci)
+	}
+	if untested > 0 {
+		p.note("%s: weak-key tests not run on %d of the %d certificates analysed (they run on RSA keys up to %d bits, and not after the scan's time is up), so the weak-key checks are not checked",
+			source, untested, len(chain), maxTestedRSABits)
 	}
 	leaf := chain[0]
 	res.OCSPStaple, res.TLSSCTs = p.revocationData(st)

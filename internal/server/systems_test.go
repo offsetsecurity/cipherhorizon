@@ -1,9 +1,13 @@
 package server_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/offsetsecurity/cipherhorizon/internal/store"
 )
 
 type systemJSON struct {
@@ -306,6 +310,73 @@ func TestSystemObservationsShowSourceAndEvidence(t *testing.T) {
 	}
 	if s, _ := e.do("GET", "/api/v1/systems/999999/observations", nil); s != 404 {
 		t.Errorf("unknown system: %d", s)
+	}
+}
+
+// A system's observations come a page at a time, never more than store.MaxObservationPage, with
+// X-Next-After naming the after of the next page while there is one.
+func TestSystemObservationsArePaged(t *testing.T) {
+	e := newEnv(t)
+	n := store.MaxObservationPage + 1
+	comps := make([]string, 0, n)
+	for i := range n {
+		comps = append(comps, fmt.Sprintf(`{"bom-ref":"lib%d","type":"library","name":"lib%d","version":"1.0"}`, i, i))
+	}
+	var ing struct {
+		Asset struct {
+			SystemID int64 `json:"systemId"`
+		} `json:"asset"`
+	}
+	if s := e.call("POST", "/api/v1/hosts/ingest", `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"metadata":{"component":{"type":"device","name":"web-01"}},"components":[`+strings.Join(comps, ",")+`]}`, &ing); s != 201 {
+		t.Fatalf("ingest: %d", s)
+	}
+	base := "/api/v1/systems/" + itoa(ing.Asset.SystemID) + "/observations"
+	page := func(query string) (ids []int64, next string) {
+		t.Helper()
+		s, body, hdr := e.req("GET", base+query, nil, nil)
+		if s != 200 {
+			t.Fatalf("GET %s: %d %s", query, s, body)
+		}
+		var obs []struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(body, &obs); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range obs {
+			ids = append(ids, o.ID)
+		}
+		return ids, hdr.Get("X-Next-After")
+	}
+	for _, q := range []string{"", "?limit=" + itoa(int64(n)), "?current=1&limit=1000000"} {
+		ids, next := page(q)
+		if len(ids) != store.MaxObservationPage || next != itoa(ids[len(ids)-1]) {
+			t.Errorf("GET %q: %d rows, X-Next-After %q; want %d and the last id", q, len(ids), next, store.MaxObservationPage)
+		}
+	}
+	// Following X-Next-After visits every observation once, in id order.
+	var all []int64
+	after := ""
+	for range n + 1 {
+		ids, next := page("?limit=400" + after)
+		all = append(all, ids...)
+		if next == "" {
+			break
+		}
+		after = "&after=" + next
+	}
+	if len(all) != n {
+		t.Fatalf("paged %d observations, want %d", len(all), n)
+	}
+	for i := 1; i < len(all); i++ {
+		if all[i] <= all[i-1] {
+			t.Fatalf("ids not ascending at %d: %d then %d", i, all[i-1], all[i])
+		}
+	}
+	for _, q := range []string{"?limit=0", "?limit=-1", "?limit=x", "?after=-1", "?after=x"} {
+		if s, _ := e.do("GET", base+q, nil); s != http.StatusBadRequest {
+			t.Errorf("GET %s: %d, want 400", q, s)
+		}
 	}
 }
 

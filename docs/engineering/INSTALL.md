@@ -103,6 +103,15 @@ Options for the server go after `install`, for example
 `.\cipherhorizon.exe service install --sign-in on`. To change them, uninstall and install again; the
 data stays. Without the service, `cipherhorizon.exe serve` runs it in that window until you close it.
 
+An automation token (`--token`) is not kept in the service's command line, which any local user can read,
+but in the registry key `HKLM\SYSTEM\CurrentControlSet\Services\CipherHorizon\Secrets`, which only SYSTEM,
+Administrators and the service can read. A service installed with `--token` by an earlier version had it in
+its command line: `service stop` or `service start`, run as administrator, moves it to that key (`service
+status` warns until then). Then replace the token (uninstall, then install with a new `--token`), since any
+local user could read it until then. The command line keeps `--token-from-registry` where the token was: the
+service will not start if that key has no token, and a program from 0.10.0 or earlier, which does not read the
+key, refuses the option instead of running without the token.
+
 ## macOS
 
 ```sh
@@ -234,7 +243,9 @@ upgrading, and the upgrade is its own step, `cipherhorizon db migrate --db FILE`
 
 **Going back.** An older version refuses a database a newer one has upgraded. To go back, stop the server,
 restore the backup made before the upgrade (`cipherhorizon db status` lists them) with `cipherhorizon db restore`,
-and run the older version. Scans made since the upgrade are not in that backup.
+and run the older version. Scans made since the upgrade are not in that backup. A Windows service with an
+automation token does not start under a program from 0.10.0 or earlier (see the Windows section): uninstall the
+service and install the older version with `--token`.
 
 ## Removing it
 

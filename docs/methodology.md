@@ -108,7 +108,9 @@ lifetime limit and the CT requirement. The readiness level is unaffected by trus
 for the rest of chain analysis), and every SSH host key, for the ways a key can be broken from its public half
 alone. A positive is a proof (a factor that divides the modulus,
 a scalar that reproduces the public point), except ROCA, which is the published fingerprint. A report made before
-these tests shows the checks as *not checked*.
+these tests shows the checks as *not checked*. So the server cannot hold a scan with them, the tests run on the
+first 16 certificates of each chain, on RSA keys up to 16384 bits, and not after the scan's time is up. When any
+served key is left untested the scan's notes say how many, and the TLS checks read *not checked*, not passed.
 
 | Rule (TLS; SSH is `SSH.HOSTKEY-…`) | Severity | Fires when | Source |
 |---|---|---|---|
@@ -118,7 +120,7 @@ these tests shows the checks as *not checked*.
 | `KEY.RSA-ROCA` | high | the modulus has the Infineon RSALib form | CVE-2017-15361 |
 
 Ed25519 and X25519 keys are not searched: the seed is hashed and clamped, so a small seed does not give a small
-scalar. An RSA key over 8192 bits, the most crypto/tls accepts, is not tested and is not used to check a signature.
+scalar. An RSA key over 16384 bits, the most OpenSSL accepts, is not tested and is not used to check a signature.
 The tests stop when the scan's time limit passes or it is cancelled; the keys not yet tested are left without
 results and the report is marked incomplete. Shared primes across an estate (batch GCD) and certificates read from machine inventories are not tested yet.
 

@@ -29,4 +29,4 @@ Everything the tool can model becomes observations (algorithms, certificates wit
 
 ## Provenance, withdrawal, repeats
 
-Each import records the producer the document claims, its SHA-256, size, time and who sent it. Importing the same file again changes nothing. `POST /api/v1/imports/{id}/withdraw` removes what it contributed and keeps the record. Limits: 32 MiB, 64 levels of nesting, 1,000,000 values, 200,000 components; a document over a limit is refused with the reason and nothing is stored.
+Each import records the producer the document claims, its SHA-256, size, time and who sent it. Importing the same file again changes nothing. `POST /api/v1/imports/{id}/withdraw` removes what it contributed and keeps the record. Limits: 32 MiB, 64 levels of nesting, 1,000,000 values, 200,000 components, numbers of at most 64 characters with an exponent within ±400; a document over a limit is refused with the reason and nothing is stored.

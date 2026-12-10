@@ -9,6 +9,7 @@
 package eval
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -176,7 +177,8 @@ type Check struct {
 // CheckedAbsent says whether ev shows the finding id to be absent because something looked: its check
 // ran and found nothing, or the area it is about does not exist on the service. A check that was not
 // run, or ran and proved nothing, is not absence. The findings that have a check only when found (the
-// readiness ones) count as absent only when no part of the scan proved nothing.
+// readiness ones) count as absent only when none of the sections they are worked out from proved
+// nothing; a finding of unknown origin, only when no section did.
 func CheckedAbsent(ev Evaluation, id string) bool {
 	for _, f := range ev.Findings {
 		if f.ID == id {
@@ -188,12 +190,28 @@ func CheckedAbsent(ev Evaluation, id string) bool {
 			return c.Result == "not-found" || c.Result == "not-applicable"
 		}
 	}
+	from, known := readinessSections[id]
 	for _, s := range ev.Sections {
+		if known && !slices.Contains(from, s.ID) {
+			continue
+		}
 		if s.Status == StatusInconclusive || (s.Status == StatusNotChecked && s.ReasonCode == tlsprobe.ReasonNotReached) {
 			return false
 		}
 	}
 	return true
+}
+
+// readinessSections are the report sections each readiness finding is worked out from (TLS and SSH),
+// so that a part of the scan they do not depend on (an HTTP request a server that wants a client
+// certificate never answers) does not keep their fixes from being verified.
+var readinessSections = map[string][]string{
+	"PQC.NO-PQ-POSSIBLE":        {SecProtocols, SecSSHVersion, SecKeyExchange},
+	"PQC.HNDL-EXPOSED":          {SecProtocols, SecSSHVersion, SecKeyExchange},
+	"PQC.HYBRID-NOT-NEGOTIATED": {SecProtocols, SecSSHVersion, SecKeyExchange},
+	"PQC.OBSOLETE-DRAFT-GROUP":  {SecKeyExchange},
+	"PQC.CLASSICAL-AUTH":        {SecCertificates, SecHostKeys},
+	"PQC.SYMMETRIC-INADEQUATE":  {SecSuites},
 }
 
 // DHGroupView is a published Diffie-Hellman group the server's prime matched.
@@ -329,7 +347,8 @@ func EvaluateWith(rep *tlsprobe.Report, in Input) Evaluation {
 				checks[i].Result = "not-checked"
 			}
 		}
-		// The weak-key checks ran only if the scan tested the keys (a report from 0.8.0 on).
+		// The weak-key checks ran only if the scan tested every served key (a report from 0.8.0
+		// on, unless the scan left some untested).
 		if strings.HasPrefix(checks[i].ID, "KEY.") && checks[i].Result == "not-found" && !keyTestsRan(rep) {
 			checks[i].Result = "not-checked"
 		}

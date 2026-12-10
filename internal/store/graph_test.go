@@ -308,16 +308,139 @@ func dump(t *testing.T, s *store.Store) []string {
 		t.Fatal(err)
 	}
 	for _, sys := range systems {
-		obs, err := s.SystemObservations(sys.ID, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, o := range obs {
+		for _, o := range allObservations(t, s, sys.ID, false) {
 			out = append(out, fmt.Sprintf("O %s %s %s %s %s via=%s %s/%s %s cur=%v", sys.Name, o.SourceKind, o.Class, o.Entity.Key, o.Relation, o.Via, o.Rung, o.Quality, o.Method, o.Current))
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// allObservations reads every observation of a system, page by page.
+func allObservations(t *testing.T, s *store.Store, systemID int64, currentOnly bool) []store.ObservationRow {
+	t.Helper()
+	var all []store.ObservationRow
+	var after int64
+	for {
+		page, next, err := s.SystemObservationsPage(systemID, currentOnly, after, store.MaxObservationPage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, page...)
+		if next == 0 {
+			return all
+		}
+		after = next
+	}
+}
+
+// A system's observations are read a page at a time: each page holds at most the limit asked
+// for, never more than MaxObservationPage, and following next visits every observation once.
+func TestSystemObservationsArePaged(t *testing.T) {
+	s, _ := open(t)
+	ep := asset(t, s, "shop.example.test", 443)
+	finishWith(t, s, ep, report(fp('a'), 2048))
+	finishWith(t, s, ep, report(fp('c'), 4096))
+	full, next, err := s.SystemObservationsPage(ep.SystemID, false, 0, store.MaxObservationPage+1)
+	if err != nil || next != 0 || len(full) < 3 {
+		t.Fatalf("whole history: %d rows, next %d, %v", len(full), next, err)
+	}
+	for _, limit := range []int{-1, 0, store.MaxObservationPage + 1} {
+		if page, next, err := s.SystemObservationsPage(ep.SystemID, false, 0, limit); err != nil || next != 0 || len(page) != len(full) {
+			t.Errorf("limit %d: %d rows, next %d, %v; an out-of-range limit means MaxObservationPage", limit, len(page), next, err)
+		}
+	}
+	var paged []store.ObservationRow
+	var after int64
+	for pages := 0; ; pages++ {
+		if pages > len(full) {
+			t.Fatal("paging does not end")
+		}
+		page, next, err := s.SystemObservationsPage(ep.SystemID, false, after, 2)
+		if err != nil || len(page) > 2 {
+			t.Fatalf("page after %d: %d rows, %v", after, len(page), err)
+		}
+		paged = append(paged, page...)
+		if next == 0 {
+			break
+		}
+		if next != page[len(page)-1].ID {
+			t.Fatalf("next = %d, want the last id of the page %d", next, page[len(page)-1].ID)
+		}
+		after = next
+	}
+	if len(paged) != len(full) {
+		t.Fatalf("paged %d rows, whole %d", len(paged), len(full))
+	}
+	for i := range full {
+		if paged[i].ID != full[i].ID {
+			t.Fatalf("row %d: paged id %d, whole id %d", i, paged[i].ID, full[i].ID)
+		}
+	}
+	// Current-only keeps the latest scan alone.
+	cur := allObservations(t, s, ep.SystemID, true)
+	if len(cur) == 0 || len(cur) >= len(full) {
+		t.Errorf("current %d of %d", len(cur), len(full))
+	}
+	for _, o := range cur {
+		if !o.Current {
+			t.Errorf("a current-only page holds %+v", o)
+		}
+	}
+}
+
+// SystemCurrentEvidence holds the earliest current observation of each entity from each class of
+// source: more sources that repeat the same entities add no rows.
+func TestSystemCurrentEvidenceIsOneRowPerEntityAndSourceClass(t *testing.T) {
+	s, _ := open(t)
+	ep := asset(t, s, "shop.example.test", 443)
+	finishWith(t, s, ep, report(fp('a'), 2048))
+	for _, producer := range []string{"tool-a", "tool-b", "tool-c"} {
+		raw := hostCBOM("web-01", producer) // the same components; different bytes
+		sum := sha256.Sum256(raw)
+		if _, _, err := s.AddImport(store.ImportInput{Raw: raw, SHA256: fmt.Sprintf("%x", sum), SpecVersion: "1.6", Kind: estate.ImportHost,
+			ToolName: producer, SubmittedBy: "tester", SystemID: ep.SystemID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cur := allObservations(t, s, ep.SystemID, true)
+	type group struct{ entity, class string }
+	first := map[group]int64{}
+	repeats := 0
+	for _, o := range cur {
+		g := group{o.Entity.Key, o.Class}
+		if _, seen := first[g]; seen {
+			repeats++
+			continue
+		}
+		first[g] = o.ID
+	}
+	if repeats == 0 {
+		t.Fatal("the fixture repeats nothing; the test proves nothing")
+	}
+	ev, err := s.SystemCurrentEvidence(ep.SystemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ev) != len(first) {
+		t.Fatalf("%d evidence rows for %d entity and class pairs (%d current observations)", len(ev), len(first), len(cur))
+	}
+	classes := map[string]bool{}
+	for i, o := range ev {
+		if want := first[group{o.Entity.Key, o.Class}]; o.ID != want || !o.Current || o.SystemID != ep.SystemID {
+			t.Errorf("row %+v: want the earliest current observation %d of its entity and class", o, want)
+		}
+		if i > 0 && ev[i-1].ID >= o.ID {
+			t.Errorf("rows are not in id order: %d then %d", ev[i-1].ID, o.ID)
+		}
+		classes[o.Class] = true
+	}
+	if !classes["scanner"] || !classes["imported"] {
+		t.Errorf("classes = %v, want the scan's and the imports'", classes)
+	}
+	if none, err := s.SystemCurrentEvidence(999999); err != nil || len(none) != 0 {
+		t.Errorf("unknown system: %d rows, %v", len(none), err)
+	}
 }
 
 // AC-MOD-1 (REQ-MOD-1): dropping the projection and rebuilding it from the stored

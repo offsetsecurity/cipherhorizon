@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -182,11 +183,18 @@ func (s *Server) tlsScan(ctx context.Context, _ *mcp.CallToolRequest, in TLSScan
 		o.HTTPChecks = *in.HTTPChecks
 	}
 	name := targetName(t)
+	if err := acquire(ctx, s.scans); err != nil {
+		return failf[ScanResult]("%v", err)
+	}
+	defer func() { <-s.scans }()
+	sctx, cancel := context.WithTimeout(ctx, s.opts.Scan.ScanTimeout)
+	defer cancel()
 	s.opts.Log.Info("tls_scan", "target", name)
-	rep, scanErr := tlsprobe.Scan(ctx, t, o)
+	rep, scanErr := tlsprobe.Scan(sctx, t, o)
 	if err := ctxErr(ctx); err != nil {
 		return failf[ScanResult]("%v", err)
 	}
+	scanErr = s.timeLimit(sctx, scanErr)
 	res := ScanResult{Target: name, Protocol: "tls"}
 	if rep == nil || (scanErr != nil && !anySupported(rep)) {
 		res.Error = "could not be scanned"
@@ -236,13 +244,20 @@ func (s *Server) sshScan(ctx context.Context, _ *mcp.CallToolRequest, in SSHScan
 	}
 	g = g.ForTarget(t.Host)
 	name := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+	if err := acquire(ctx, s.scans); err != nil {
+		return failf[ScanResult]("%v", err)
+	}
+	defer func() { <-s.scans }()
+	sctx, cancel := context.WithTimeout(ctx, s.opts.Scan.ScanTimeout)
+	defer cancel()
 	s.opts.Log.Info("ssh_scan", "target", name)
-	rep, scanErr := sshprobe.Scan(ctx, t, sshprobe.Options{
+	rep, scanErr := sshprobe.Scan(sctx, t, sshprobe.Options{
 		Timeout: s.opts.Scan.Timeout, MaxConnections: sshprobe.MaxScanConnections, Dial: g.Dial, LookupIP: g.LookupIP, Now: s.opts.Now,
 	})
 	if err := ctxErr(ctx); err != nil {
 		return failf[ScanResult]("%v", err)
 	}
+	scanErr = s.timeLimit(sctx, scanErr)
 	res := ScanResult{Target: name, Protocol: "ssh"}
 	if rep == nil || (scanErr != nil && rep.Identification == nil) {
 		res.Error = "could not be scanned"
@@ -270,6 +285,14 @@ func (s *Server) sshScan(ctx context.Context, _ *mcp.CallToolRequest, in SSHScan
 		text = "Warning: " + scanErr.Error() + "\n\n" + text
 	}
 	return textResult(text, res)
+}
+
+// timeLimit says why a scan stopped when it ran out of its whole-scan time (sctx's deadline).
+func (s *Server) timeLimit(sctx context.Context, scanErr error) error {
+	if scanErr != nil && errors.Is(sctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("the scan exceeded its time limit (%s)", s.opts.Scan.ScanTimeout)
+	}
+	return scanErr
 }
 
 // fill sets what TLS and SSH results share.

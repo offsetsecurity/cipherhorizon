@@ -216,7 +216,9 @@ func (s *Server) m2302For(w http.ResponseWriter, r *http.Request) (m2302Doc, boo
 		storeErr(w, err)
 		return m2302Doc{}, false
 	}
-	obs, err := s.cfg.Store.SystemObservations(id, true)
+	// One row per entity and source class is all buildM2302 needs: it reads each entity once
+	// and asks only whether a scanner or collector observed anything.
+	obs, err := s.cfg.Store.SystemCurrentEvidence(id)
 	if err != nil {
 		storeErr(w, err)
 		return m2302Doc{}, false

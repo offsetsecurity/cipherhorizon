@@ -9,6 +9,38 @@ import (
 type Node struct {
 	Subject      Subject
 	Observations []*Observation
+
+	// What the merged Subject is worked out from, kept so that adding an
+	// observation looks at that observation only (see merge).
+	name  lead            // the lead among the observations that set a name
+	attrs map[string]lead // per attribute, the lead among the observations that set it
+}
+
+// lead is, for one merged field of a node's subject, the strongest (quality rank,
+// method) among the observations that set the field, and the one of those with
+// the highest ID.
+type lead struct {
+	rank int
+	obs  *Observation
+}
+
+// offer returns the lead once o, of quality rank r, is also seen setting the field.
+func (l lead) offer(r int, o *Observation) lead {
+	switch {
+	case l.obs == nil:
+		return lead{rank: r, obs: o}
+	case r != l.rank:
+		if r > l.rank {
+			return lead{rank: r, obs: o}
+		}
+	case o.Method != l.obs.Method:
+		if o.Method > l.obs.Method {
+			return lead{rank: r, obs: o}
+		}
+	case o.ID > l.obs.ID:
+		return lead{rank: r, obs: o}
+	}
+	return l
 }
 
 // Present returns the observed `present` observations of the node.
@@ -102,37 +134,55 @@ func (g *Graph) Add(o Observation) error {
 		n = &Node{Subject: Subject{Kind: o.Subject.Kind, Key: o.Subject.Key}}
 		g.nodes[o.Subject.Key] = n
 	}
-	n.Observations = append(n.Observations, &cp)
-	g.remerge(n)
+	// Keep the observations sorted by ID by inserting at the right place: a binary
+	// search, not a sort of all of them on every insert.
+	i := sort.Search(len(n.Observations), func(i int) bool { return n.Observations[i].ID > cp.ID })
+	n.Observations = append(n.Observations, nil)
+	copy(n.Observations[i+1:], n.Observations[i:])
+	n.Observations[i] = &cp
+	n.merge(&cp)
 	return nil
 }
 
-// remerge recomputes the node's subject: attributes from the strongest-quality
-// observation win, ties broken by method ID so the result is deterministic.
-func (g *Graph) remerge(n *Node) {
-	obs := append([]*Observation(nil), n.Observations...)
-	sort.SliceStable(obs, func(i, j int) bool {
-		qi, _ := QualityOf(*obs[i])
-		qj, _ := QualityOf(*obs[j])
-		if qi.rank() != qj.rank() {
-			return qi.rank() < qj.rank() // weakest first, so the strongest is applied last
+// merge folds the observation just added, o, into the node's subject: attributes
+// from the strongest-quality observation win, ties broken by method ID so the
+// result is deterministic; among observations that tie on both, o wins, then the
+// highest ID. Only o and the per-field leads are looked at, never the node's other
+// observations, so the merge costs the same however many observations the node
+// holds (an upload can put thousands on one certificate).
+func (n *Node) merge(o *Observation) {
+	q, _ := QualityOf(*o)
+	r := q.rank()
+	if o.Subject.Name != "" {
+		n.name = n.name.offer(r, o)
+	}
+	for k := range o.Subject.Attrs {
+		if n.attrs == nil {
+			n.attrs = map[string]lead{}
 		}
-		return obs[i].Method < obs[j].Method
-	})
+		n.attrs[k] = n.attrs[k].offer(r, o)
+	}
+
+	// from is the observation a field takes its value from: o if it sets the field
+	// and ties the field's lead on quality and method, else the lead.
+	from := func(l lead, oSets bool) *Observation {
+		if oSets && r == l.rank && o.Method == l.obs.Method {
+			return o
+		}
+		return l.obs
+	}
 	merged := Subject{Kind: n.Subject.Kind, Key: n.Subject.Key}
-	for _, o := range obs {
-		if o.Subject.Name != "" {
-			merged.Name = o.Subject.Name
+	if n.name.obs != nil {
+		merged.Name = from(n.name, o.Subject.Name != "").Subject.Name
+	}
+	for k, l := range n.attrs {
+		if merged.Attrs == nil {
+			merged.Attrs = make(map[string]string, len(n.attrs))
 		}
-		for k, v := range o.Subject.Attrs {
-			if merged.Attrs == nil {
-				merged.Attrs = map[string]string{}
-			}
-			merged.Attrs[k] = v
-		}
+		_, oSets := o.Subject.Attrs[k]
+		merged.Attrs[k] = from(l, oSets).Subject.Attrs[k]
 	}
 	n.Subject = merged
-	sort.Slice(n.Observations, func(i, j int) bool { return n.Observations[i].ID < n.Observations[j].ID })
 }
 
 // AddBatch adds every observation and the coverage of a batch. It stops at the

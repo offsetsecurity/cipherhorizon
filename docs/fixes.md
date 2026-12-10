@@ -47,7 +47,7 @@ What counts as gone:
 |---|---|
 | post-quantum key exchange on an endpoint | a current client negotiates a hybrid post-quantum group with it |
 | a finding on an endpoint | a complete scan ran the check and no longer has the finding. A finding missing from an incomplete scan, or from a scan that could not make the check (no certificate seen, a host key not read), proves nothing |
-| a certificate | every endpoint a scan has seen serving it, before or after the fix was assigned, now serves a certificate issued after it and valid now, whatever its lifetime. An endpoint deleted before it showed the new certificate makes it *A scan cannot check this one* |
+| a certificate | every endpoint a scan has seen serving it, before or after the fix was assigned, now serves a certificate issued after it and valid now, whatever its lifetime. An endpoint deleted since makes it *A scan cannot check this one*, even if it had shown the new certificate |
 
 A scan cannot check everything. A finding on a machine comes from an uploaded inventory file, which is a document
 someone sends, not something this product observed; such a fix reads *A scan cannot check this one* and you close
