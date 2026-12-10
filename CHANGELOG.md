@@ -16,6 +16,12 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   "Latest", and the container image gets the `latest` and `<major>.<minor>` tags. Only release candidates
   (`-rc.N`) are pre-releases. `0.x` can still change options and the API at a minor release.
 
+### Fixed
+
+- A fix's page no longer shows the word "null" under its cards once the fix is *Fixed* or *Closed*. The Overview
+  no longer shows it either when no endpoint has been judged against a standard yet, for example before the
+  first scan finishes.
+
 ## [0.10.0] - 2026-11-18
 
 ### Added

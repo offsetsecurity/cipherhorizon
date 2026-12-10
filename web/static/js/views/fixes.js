@@ -1,6 +1,6 @@
 // Fixes (UX-DESIGN-024): give a problem an owner and a date; every scan after that checks it and
 // says when it is really fixed. Two pages: the list (#/fixes) and one fix (#/fixes/ID).
-import { h, clear, relTime, fmtDate, fmtDay } from '../dom.js';
+import { h, clear, fill, relTime, fmtDate, fmtDay } from '../dom.js';
 import { api } from '../api.js';
 import { button, toast, empty, skeleton, crumbs, modal, citations } from '../ui.js';
 import { standing, assignDialog, dayOf, fixHref } from '../fix-ui.js';
@@ -130,7 +130,7 @@ async function renderFix(root, id) {
     const s = standing(f);
     const open = f.group === 'being-fixed' || f.group === 'came-back';
     const big = BIG[f.group] || (f.result === 'not-fixed' ? 'Not fixed yet' : f.result === 'cannot-check' ? 'A scan cannot check this' : 'Not checked yet');
-    clear(host).append(
+    fill(host,
       crumbs([['Fixes', '#/fixes'], [f.title]]),
       h('div', { class: 'page-head' },
         h('div', null, h('h1', { id: 'fix-h1' }, f.title),

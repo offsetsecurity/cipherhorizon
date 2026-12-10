@@ -1,6 +1,6 @@
 // Hand-drawn SVG charts. Colours come from CSS classes so light and dark mode and
 // the colour-blind-safe pairing of colour with text both work; nothing external.
-import { svg, h } from './dom.js';
+import { svg, h, fill } from './dom.js';
 
 export const LEVELS = [
   { level: 4, name: 'PQ-authenticated', short: 'L4' },
@@ -188,7 +188,7 @@ function tooltip() {
 
 function showTip(el, at) {
   const tip = tooltip();
-  tip.replaceChildren(
+  fill(tip,
     h('b', null, el.getAttribute('data-tip') || ''),
     el.getAttribute('data-tip-sub') ? h('span', null, el.getAttribute('data-tip-sub')) : null,
     el.getAttribute('data-href') ? h('span', { class: 'charttip-hint' }, 'Click to open the list') : null);
