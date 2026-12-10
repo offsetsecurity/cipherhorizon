@@ -10,6 +10,29 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+### Security
+
+- **Windows service token.** `service install --token` keeps the token in the registry key
+  `HKLM\SYSTEM\CurrentControlSet\Services\CipherHorizon\Secrets`, which only SYSTEM, Administrators and the
+  service can read, instead of in the service's command line, which any local user can read. On a service
+  installed by an earlier version, `service stop` or `service start`, run as administrator, moves the token there;
+  `service status` warns until then, and the token should be replaced afterwards. The command line keeps
+  `--token-from-registry` in its place, so the service never runs without its token, even under an older program.
+- **Restoring a database** (`db restore`, and the restore after a failed upgrade) writes through a file it creates
+  itself, never through a link left in the data folder.
+- **Work an input can cause is bounded.** PDF line wrapping, merging observations into the evidence graph,
+  certificate path building, the problem list of a systems CSV import and the root-store changes on the
+  certificate list no longer grow faster than their input. The weak-key tests on a served chain run on the first
+  16 certificates and on RSA keys up to 16384 bits, and stop when the scan's time is up; when a key is left
+  untested the `KEY.*` checks read *not checked*.
+- **Imports** (CycloneDX upload and host ingest) refuse a number longer than 64 characters or with an exponent
+  outside ±400, before the schema is checked.
+- **MCP.** Ad-hoc `tls_scan` and `ssh_scan` calls share a limit on scans at once (`serve`: its
+  `--max-concurrent-scans`, default 2; `cipherhorizon mcp`: 2) and run for at most 10 minutes; `domain_find` runs
+  one at a time. A call over the limit waits.
+- **Inventory script.** The Linux script runs its queries from `/` and Python isolated (`-I`), so a module left in
+  the folder it is started from is not imported.
+
 ### Changed
 
 - Releases in the `0.x` series are no longer flagged "Pre-release" on GitHub. From the next release they become
@@ -17,6 +40,13 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   (`-rc.N`) are pre-releases. `0.x` can still change options and the API at a minor release.
 - `GET /api/v1/systems/{id}/observations` returns at most 1,000 rows per request. When more exist, the
   `X-Next-After` header gives the id to pass as `after=` for the next page; `limit=` asks for fewer.
+
+### Upgrade notes
+
+- **Windows service with `--token`:** upgrade as documented (as administrator: `service stop`, copy the program,
+  `service start`), which moves the token into the registry, then replace it: uninstall, and install with a new
+  `--token`. To go back to 0.10.0 or earlier, uninstall and install the older version with `--token`; the older
+  program refuses the service's new command line.
 
 ## [0.10.0] - 2026-11-18
 

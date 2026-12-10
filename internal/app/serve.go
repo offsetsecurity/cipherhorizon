@@ -381,7 +381,8 @@ func serveCmd(ctx context.Context, args []string, env Env) int {
 	if *mcpOn {
 		m := mcpserver.New(mcpserver.Options{
 			Version: version.Version, Log: log, NoScan: !*mcpScan,
-			Scan:    mcpserver.ScanOptions{Guard: guard, Timeout: *timeout, Concurrency: *concurrency, HTTPChecks: *httpChecks},
+			Scan: mcpserver.ScanOptions{Guard: guard, Timeout: *timeout, Concurrency: *concurrency, HTTPChecks: *httpChecks,
+				MaxConcurrent: *workers},
 			Find:    mcpserver.FindOptions{CT: namefind.CrtSh{}, CTAllowed: discoverer.CTAllowed},
 			Fleet:   &mcpserver.Fleet{Base: "http://127.0.0.1", Client: &http.Client{Transport: inproc}},
 			Verdict: writeVerdict, Details: writeDetails, Now: env.Now,

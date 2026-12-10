@@ -36,7 +36,18 @@ const (
 	serviceKeySDDL   = "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;LS)"
 	serviceTokenName = "Token"
 	serviceLogLimit  = 10 << 20
+	// serviceTokenMarker stands in the service's command line for a token kept in the registry.
+	// "service run" takes it out and refuses to start when the registry has no token, and a
+	// program from before the token moved (0.10.0 and earlier, which reads no token from the
+	// registry) refuses it as an unknown option. Either way a service installed with a token
+	// never runs without one, as it would if the old program were put back.
+	serviceTokenMarker = "--token-from-registry" //nolint:gosec // G101: an option name, not a credential
 )
+
+// serviceTokenMissing is said when the service's command line says its token is in the registry
+// but the registry has none.
+const serviceTokenMissing = "the service was installed with an automation token, but there is none in the registry, " +
+	"so it does not start without one. As administrator, uninstall, then install with --token"
 
 // serviceTokenExposed is said when the service's command line still holds an automation token, as
 // earlier versions put it there.
@@ -139,10 +150,14 @@ func serviceInstall(serveArgs []string, env Env) int {
 	if err := winsvc.LockDown(dataDir, serviceDataSDDL); err != nil {
 		return fatalf(env, "restricting %s: %v", dataDir, err)
 	}
+	svcArgs := []string{"service", "run", "--db", filepath.Join(dataDir, "cipherhorizon.db")}
+	if token != "" {
+		svcArgs = append(svcArgs, serviceTokenMarker)
+	}
 	err = winsvc.Install(winsvc.Config{
 		Name: serviceName, Display: serviceDisplay, Description: serviceDesc, Account: serviceAccount,
 		Exe:  exe,
-		Args: append([]string{"service", "run", "--db", filepath.Join(dataDir, "cipherhorizon.db")}, serveArgs...),
+		Args: append(svcArgs, serveArgs...),
 	})
 	if err != nil {
 		return serviceFail(env, "creating the service", err)
@@ -184,6 +199,46 @@ func splitServiceToken(args, replacement []string) (rest []string, token string,
 	return rest, token, found
 }
 
+// movedServiceArgs is a service command line (without the program) once its automation token has
+// moved to the registry: every --token option is taken out, and serviceTokenMarker stands where
+// the first one was, unless the token serve would have used is empty ("--token=" sets none).
+func movedServiceArgs(args []string) (rest []string, token string, found bool) {
+	marked, token, found := splitServiceToken(args, []string{serviceTokenMarker})
+	if !found {
+		return args, "", false
+	}
+	keep := token != ""
+	for i, a := range marked {
+		if a == "--" {
+			return append(rest, marked[i:]...), token, true
+		}
+		if a == serviceTokenMarker {
+			if !keep {
+				continue
+			}
+			keep = false
+		}
+		rest = append(rest, a)
+	}
+	return rest, token, true
+}
+
+// takeTokenMarker takes serviceTokenMarker out of serve options (before any "--") and says
+// whether it was there.
+func takeTokenMarker(args []string) (rest []string, marked bool) {
+	for i, a := range args {
+		switch a {
+		case "--":
+			return append(rest, args[i:]...), marked
+		case serviceTokenMarker:
+			marked = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, marked
+}
+
 // storeServiceToken keeps the service's automation token in its Secrets registry key, readable
 // only as serviceKeySDDL allows, or removes it when there is none.
 func storeServiceToken(token string) error {
@@ -203,7 +258,7 @@ func moveServiceToken(env Env) error {
 	if err != nil || len(st.Args) == 0 {
 		return nil // stop or start says what is wrong
 	}
-	rest, token, found := splitServiceToken(st.Args[1:], nil)
+	rest, token, found := movedServiceArgs(st.Args[1:])
 	if !found {
 		return nil
 	}
@@ -362,6 +417,7 @@ func serviceRun(serveArgs []string, env Env) int {
 	}
 	defer logFile.Close() //nolint:errcheck // exiting
 	env.Stdout, env.Stderr = logFile, logFile
+	serveArgs, marked := takeTokenMarker(serveArgs)
 	code, err := winsvc.Run(serviceName, func(ctx context.Context) int {
 		if _, _, exposed := splitServiceToken(serveArgs, nil); exposed {
 			_, _ = fmt.Fprintf(logFile, "service: warning: %s\n", serviceTokenExposed)
@@ -370,6 +426,10 @@ func serviceRun(serveArgs []string, env Env) int {
 		token, err := winsvc.Secret(serviceName, serviceTokenName)
 		if err != nil {
 			_, _ = fmt.Fprintf(logFile, "service: reading the automation token: %v\n", err)
+			return ExitFatal
+		}
+		if marked && token == "" {
+			_, _ = fmt.Fprintf(logFile, "service: %s\n", serviceTokenMissing)
 			return ExitFatal
 		}
 		args := serveArgs
