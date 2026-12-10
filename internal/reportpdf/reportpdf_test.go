@@ -2,6 +2,7 @@ package reportpdf
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,14 +109,14 @@ func TestReportKindsChooseTheirSections(t *testing.T) {
 		t.Error("the TLS report is about the TLS configuration")
 	}
 	for _, s := range []string{"Certificates & trust", "Revocation & transparency"} {
-		if contains(tls.Outline, s) {
+		if slices.Contains(tls.Outline, s) {
 			t.Errorf("TLS report has section %s", s)
 		}
-		if !contains(cert.Outline, s) {
+		if !slices.Contains(cert.Outline, s) {
 			t.Errorf("certificate report lacks section %s", s)
 		}
 	}
-	if !strings.Contains(cert.Text, "Every certificate, field by field") || !strings.Contains(cert.Text, "SHA1-RSA") || contains(cert.Outline, "Cipher suites") {
+	if !strings.Contains(cert.Text, "Every certificate, field by field") || !strings.Contains(cert.Text, "SHA1-RSA") || slices.Contains(cert.Outline, "Cipher suites") {
 		t.Errorf("the certificate report lists every field and no TLS sections: %q", cert.Outline)
 	}
 	if ValidKind("pdf") || !ValidKind(KindCert) {

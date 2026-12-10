@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -183,7 +184,7 @@ func (db *DB) Validate() error {
 		if !ok {
 			return fmt.Errorf("signature %q: unknown capability %q", s.ID, s.Capability)
 		}
-		if !contains(c.Platforms, s.Platform) {
+		if !slices.Contains(c.Platforms, s.Platform) {
 			return fmt.Errorf("signature %q: capability %q does not exist on %q", s.ID, s.Capability, s.Platform)
 		}
 		if _, ok := Interpretations[s.Interpret]; !ok {
@@ -192,13 +193,13 @@ func (db *DB) Validate() error {
 		if s.Title == "" || s.Why == "" {
 			return fmt.Errorf("signature %q: title and why are required", s.ID)
 		}
-		if !contains(Areas, s.Area) {
+		if !slices.Contains(Areas, s.Area) {
 			return fmt.Errorf("signature %q: area %q is not one of %v", s.ID, s.Area, Areas)
 		}
 		if s.Needs != "" && s.Needs != "admin" {
 			return fmt.Errorf("signature %q: needs must be empty or \"admin\"", s.ID)
 		}
-		if q, ok := s.Params["query"]; ok && !contains(Queries[s.Platform], q) {
+		if q, ok := s.Params["query"]; ok && !slices.Contains(Queries[s.Platform], q) {
 			return fmt.Errorf("signature %q: query %q is not one the %s engine implements", s.ID, q, s.Platform)
 		}
 		if s.Capability == "registry" && strings.TrimSpace(s.Params["values"]) == "" && s.Params["subkeys"] != "yes" {
@@ -210,7 +211,7 @@ func (db *DB) Validate() error {
 			}
 		}
 		for k, v := range s.Params {
-			if !contains(c.Params, k) && !contains(c.Optional, k) {
+			if !slices.Contains(c.Params, k) && !slices.Contains(c.Optional, k) {
 				return fmt.Errorf("signature %q: capability %q takes no parameter %q", s.ID, s.Capability, k)
 			}
 			if strings.ContainsAny(v, "\t\r\n") {
@@ -272,13 +273,4 @@ func (db *DB) Engine(platform string) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -359,7 +360,7 @@ func (t *tlsCheck) suitesOnly(allowed map[string][]string, source string) Verdic
 func groupNameList(gs []tlsprobe.GroupResult) string {
 	var out []string
 	for _, g := range gs {
-		if !contains(out, g.Name) {
+		if !slices.Contains(out, g.Name) {
 			out = append(out, g.Name)
 		}
 	}
@@ -743,7 +744,7 @@ func (t *tlsCheck) certEKUServerAuth() Verdict {
 		if len(leaf.ExtKeyUsage) == 0 {
 			return notMet("no extended key usage extension")
 		}
-		if contains(leaf.ExtKeyUsage, "serverAuth") || contains(leaf.ExtKeyUsage, "any") {
+		if slices.Contains(leaf.ExtKeyUsage, "serverAuth") || slices.Contains(leaf.ExtKeyUsage, "any") {
 			return met("extended key usage includes serverAuth")
 		}
 		return notMet("extended key usage lacks serverAuth: " + strings.Join(leaf.ExtKeyUsage, ", "))
@@ -931,7 +932,7 @@ func (s *sshCheck) firstIs(kind string, names []string) Verdict {
 	if len(offered) == 0 {
 		return notApplicable("nothing of this kind is offered")
 	}
-	if contains(names, offered[0]) {
+	if slices.Contains(names, offered[0]) {
 		return met(offered[0] + " is listed first")
 	}
 	return notMet(offered[0] + " is listed first")

@@ -139,8 +139,10 @@ func (b *configBuilder) add(a collector.CryptoAsset) {
 
 func prop(name, value string) cdx.Property { return cbom.Property(name, value) }
 
+var refUnsafeRE = regexp.MustCompile(`[^a-z0-9.+-]+`)
+
 func refSafe(s string) string {
-	return strings.Trim(regexp.MustCompile(`[^a-z0-9.+-]+`).ReplaceAllString(strings.ToLower(s), "-"), "-")
+	return strings.Trim(refUnsafeRE.ReplaceAllString(strings.ToLower(s), "-"), "-")
 }
 
 // algorithm adds (once) an algorithm component a configuration names.

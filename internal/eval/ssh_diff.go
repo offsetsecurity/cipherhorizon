@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/offsetsecurity/cipherhorizon/internal/sshprobe"
@@ -75,12 +76,12 @@ func CompareSSH(from, to *sshprobe.Report, fromEv, toEv Evaluation) Diff {
 	fl, tl := lists(from), lists(to)
 	for kind, ar := range area {
 		for _, n := range tl[kind] {
-			if !contains(fl[kind], n) {
+			if !slices.Contains(fl[kind], n) {
 				ch = append(ch, Change{Area: ar, Kind: "added", Subject: n, Impact: sshImpact(kind, n, true)})
 			}
 		}
 		for _, n := range fl[kind] {
-			if !contains(tl[kind], n) {
+			if !slices.Contains(tl[kind], n) {
 				ch = append(ch, Change{Area: ar, Kind: "removed", Subject: n, Impact: sshImpact(kind, n, false)})
 			}
 		}

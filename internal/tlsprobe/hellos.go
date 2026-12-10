@@ -134,12 +134,3 @@ func without(list []uint16, drop ...uint16) []uint16 {
 	}
 	return out
 }
-
-func contains(list []uint16, v uint16) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}

@@ -52,6 +52,3 @@ func onecrlListed(name, since, bug, summary string) pki.Listed {
 	}
 	return l
 }
-
-// OneCRLCounts returns how many keys and CA certificates the bundled OneCRL snapshot blocks.
-func OneCRLCounts() (keys, certs int) { return len(onecrlKeys), len(onecrlCerts) }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -242,7 +243,7 @@ func importedCertificate(c cdx.Component, fp string, byRef map[string]cdx.Compon
 		if key, ok := byRef[keyRef]; ok && key.CryptoProperties != nil && key.CryptoProperties.RelatedCryptoMaterialProperties != nil {
 			rp := key.CryptoProperties.RelatedCryptoMaterialProperties
 			if rp.Size != nil && *rp.Size > 0 && *rp.Size < 100000 {
-				attrs["keyBits"] = itoa(*rp.Size)
+				attrs["keyBits"] = strconv.Itoa(*rp.Size)
 			}
 			algRef := string(rp.AlgorithmRef)
 			if algRef == "" && rp.RelatedCryptographicAssets != nil {
@@ -369,28 +370,6 @@ func parseTime(s string) (string, bool) {
 		return "", false
 	}
 	return t.UTC().Format("2006-01-02T15:04:05Z"), true
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [12]byte
-	i := len(b)
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }
 
 // SHA256Hex is the hex SHA-256 of b, exported for callers that record document identity.
