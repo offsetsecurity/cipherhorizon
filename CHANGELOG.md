@@ -10,6 +10,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### Added
 
 - **The end of ECDSA P-256 CA keys.** Windows stops trusting ECDSA P-256 root certificates from 23 February 2027.
@@ -20,7 +22,7 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   clients each note the day they stop connecting, and fail from that day. CA certificates with a P-256 key found on
   hosts and in files are flagged too: medium for a root in the Chrome store, low for any other CA, which may be
   private. The dates come from the policy catalog, which now also lists Mozilla's post: Mozilla is evaluating
-  a move away from P-256 but has set no date, so no rule rests on it. Evaluations are now `eval/19`. See
+  a move away from P-256 but has set no date, so no rule rests on it. See
   [docs/methodology.md](docs/methodology.md).
 
 ### Security
@@ -72,15 +74,17 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - An SSH scan that could not read an advertised host key now ends incomplete (exit 2), including servers that offer
   only key exchanges the scanner does not carry out. `--fail-on baseline` also fails a server that could not be
   judged.
-- Checks under an inconclusive report section read *not checked* instead of *not found*. Evaluation version
-  `eval/18`: the latest stored scans are evaluated again on upgrade.
+- Checks under an inconclusive report section read *not checked* instead of *not found*.
 - `tls scan`, `ssh scan` and the MCP scan tools refuse zoned IPv6 addresses and non-ASCII host names (use the
   `xn--` form), which the web API already refused.
 - `GET /api/v1/systems/{id}/observations` returns at most 1,000 rows per request. When more exist, the
   `X-Next-After` header gives the id to pass as `after=` for the next page; `limit=` asks for fewer.
-- Releases in the `0.x` series are no longer flagged "Pre-release" on GitHub. From the next release they become
+- Releases in the `0.x` series are no longer flagged "Pre-release" on GitHub. From this release on they are
   "Latest", and the container image gets the `latest` and `<major>.<minor>` tags. Only release candidates
   (`-rc.N`) are pre-releases. `0.x` can still change options and the API at a minor release.
+- Dependencies: `modernc.org/sqlite` 1.64.0 and the MCP Go SDK 1.9.0; the GitHub Actions used by CI and releases
+  (`setup-go` 7.1.0, CodeQL 4.39.5, `cosign-installer` 4.1.4, `sbom-action` 0.24.4, `docker/login-action` 4.8.0,
+  `dependency-review-action` 5.0.1).
 
 ### Fixed
 
@@ -95,6 +99,7 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ### Upgrade notes
 
+- Evaluations move to `eval/19` (0.10.0 made `eval/17`): the latest stored scans are evaluated again on upgrade.
 - Migration 21 adds the table `work_endpoints`, the endpoints each certificate renewal must be shown on, filled once
   from existing scan observations: one query, quick.
 - The graph projection version changes, so the first start rebuilds the derived graph from stored reports and runs
@@ -1347,7 +1352,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Storage:** SQLite only. Up to 50 snapshots of up to 32 MiB are kept per machine; there is no overall storage
   budget yet.
 
-[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.7.0...v0.8.0
