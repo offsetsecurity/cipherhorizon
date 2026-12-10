@@ -31,6 +31,11 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, unparam]
+      # The TLS scanner limits a connection to an old protocol version on purpose: it measures what a
+      # server serves to a client of that version. gosec's version findings do not apply to the probe.
+      - path: internal/tlsprobe/
+        linters: [gosec]
+        text: "G402: TLS M(in|ax)Version too low"
 
 formatters:
   enable:
