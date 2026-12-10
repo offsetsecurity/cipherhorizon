@@ -84,7 +84,11 @@ func TestACertificateFindingIsNotFixedByAScanThatSawNoCertificate(t *testing.T) 
 			if sc := e.scanAndWait(a.ID); sc.Status != "done" {
 				t.Fatalf("the rescan did not finish: %+v", sc)
 			}
-			if v := verificationOf(t, e, id); v.Status != "waiting" || !strings.Contains(v.Detail, "could not check for CERT.EXPIRED") {
+			// A connection closed at once can reach the scanner as a reset, which ends the scan
+			// incomplete (seen on Windows); an incomplete scan proves nothing either, so the fix
+			// waits whichever way the scan ended.
+			v := verificationOf(t, e, id)
+			if v.Status != "waiting" || !strings.Contains(v.Detail, "could not check for CERT.EXPIRED") && !strings.Contains(v.Detail, "was incomplete") {
 				t.Fatalf("a scan that saw no certificate: %+v", v)
 			}
 			if f := fixes(t, e); len(f.Fixed) != 0 || len(f.BeingFixed) != 1 {
@@ -259,11 +263,17 @@ func TestARenewalCoversEndpointsDeletedOrPrunedSince(t *testing.T) {
 		defer func(n int) { store.Retention = n }(store.Retention)
 		store.Retention = 2
 		f := newRenewal(t, true)
-		for range 3 { // the scan from before the assignment is pruned
+		// The second endpoint moves to a certificate that is not a replacement (issued before the old
+		// one), and the scans that saw it serve the old certificate are pruned: only the renewal's own
+		// record of its endpoints still says the second endpoint must show a replacement.
+		now := time.Now()
+		earlier, _ := selfSignedFrom(t, now.Add(-100*24*time.Hour), now.Add(30*24*time.Hour))
+		f.srvB = restart(t, f.srvB, earlier)
+		for range 3 {
 			f.e.scanAndWait(f.b.ID)
 		}
-		if v := verificationOf(t, f.e, f.id); v.Status != "not-verified" || !strings.Contains(v.Detail, f.b.Name) {
-			t.Fatalf("the second endpoint still serves the old certificate: %+v", v)
+		if v := verificationOf(t, f.e, f.id); v.Status != "not-verified" || !strings.Contains(v.Detail, f.b.Name+" presents a different certificate") {
+			t.Fatalf("the second endpoint never showed a replacement: %+v", v)
 		}
 	})
 }

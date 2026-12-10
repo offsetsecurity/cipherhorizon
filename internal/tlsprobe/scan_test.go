@@ -268,6 +268,37 @@ func TestClientCertRequested(t *testing.T) {
 	}
 }
 
+// A server that requires a client certificate refuses the scanner, but only after it has signed its
+// key exchange: its chains are proven. In TLS 1.2 the refusal fails the scanner's handshake, which is
+// the case this guards; in TLS 1.3 the scanner's side completes before the server refuses.
+func TestClientCertRequiredChainsAreProven(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		cfg      testserver.Config
+		wantFail bool
+	}{
+		{"TLS 1.2 ECDHE", testserver.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, ClientAuth: tls.RequireAnyClientCert,
+			Suites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}}, true},
+		{"TLS 1.3", testserver.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAnyClientCert}, false},
+	} {
+		rep := scan(t, testserver.Start(t, c.cfg), opts())
+		if failed := rep.Negotiated != nil && rep.Negotiated.Error != ""; failed != c.wantFail {
+			t.Fatalf("%s: default handshake failed %v, want %v: %+v", c.name, failed, c.wantFail, rep.Negotiated)
+		}
+		if len(rep.Certificates) == 0 {
+			t.Fatalf("%s: no certificate", c.name)
+		}
+		for _, cr := range rep.Certificates {
+			if strings.HasPrefix(cr.Source, "raw-") {
+				continue
+			}
+			if !cr.KeyProven() || cr.KeyUnproven {
+				t.Errorf("%s: %s: the server signed its key exchange before refusing the scanner, but the chain reads unproven", c.name, cr.Source)
+			}
+		}
+	}
+}
+
 func TestClientCertNotRequested(t *testing.T) {
 	srv := testserver.Start(t, testserver.Config{MinVersion: tls.VersionTLS12})
 	got := scan(t, srv, opts()).Features.ClientCertRequested
@@ -339,6 +370,53 @@ func TestHSTSNilWhenNotSpeakingHTTP(t *testing.T) {
 	for _, s := range rep.Stages {
 		if s.Name == tlsprobe.StageHTTP && (s.Outcome != tlsprobe.OutcomeSkipped || s.ReasonCode != tlsprobe.ReasonNotApplicable) {
 			t.Errorf("http stage on a non-HTTP service: %+v", s)
+		}
+	}
+}
+
+// No answer to the HTTP request before the read times out shows neither that the service is not
+// HTTP nor what its header is: the stage is inconclusive, not "not applicable". (A service that
+// closes the connection without a word reads as not HTTP: TestHSTSNilWhenTheServiceCloses.)
+func TestHSTSInconclusiveWhenNothingAnswers(t *testing.T) {
+	srv := testserver.Start(t, testserver.Config{MinVersion: tls.VersionTLS12, HTTPResponse: func([]byte) []byte {
+		time.Sleep(2500 * time.Millisecond) // past the scan's per-connection timeout
+		return nil
+	}})
+	o := opts()
+	o.Timeout = time.Second
+	o.HTTPChecks = true
+	rep := scan(t, srv, o)
+	if rep.HSTS != nil || rep.HSTSHeader != nil {
+		t.Errorf("HSTS = %v, header %+v, want nil: nothing answered", rep.HSTS, rep.HSTSHeader)
+	}
+	found := false
+	for _, s := range rep.Stages {
+		if s.Name != tlsprobe.StageHTTP {
+			continue
+		}
+		found = true
+		if s.Outcome != tlsprobe.OutcomeInconclusive || s.ReasonCode == tlsprobe.ReasonNotApplicable ||
+			!strings.Contains(s.Reason, "no answer to the HTTP request") {
+			t.Errorf("http stage when nothing answered: %+v", s)
+		}
+	}
+	if !found {
+		t.Error("no http stage")
+	}
+}
+
+// A service that closes the connection without a word, as one of another protocol does with a
+// request it cannot read, is not an HTTP service.
+func TestHSTSNilWhenTheServiceCloses(t *testing.T) {
+	srv := testserver.Start(t, testserver.Config{MinVersion: tls.VersionTLS12, HTTPResponse: func([]byte) []byte {
+		return nil // close without answering
+	}})
+	o := opts()
+	o.HTTPChecks = true
+	rep := scan(t, srv, o)
+	for _, s := range rep.Stages {
+		if s.Name == tlsprobe.StageHTTP && (s.Outcome != tlsprobe.OutcomeSkipped || s.ReasonCode != tlsprobe.ReasonNotApplicable) {
+			t.Errorf("http stage on a service that closed without answering: %+v", s)
 		}
 	}
 }

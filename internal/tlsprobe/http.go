@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 )
@@ -20,8 +22,12 @@ const httpReadBudget = 8 << 10 // 8 KiB
 // Location header is never followed (a redirect could point off-target).
 //
 // The result is nil when the connection does not appear to be speaking HTTP at
-// all (the reply is not a valid HTTP status line). A non-nil result with no
-// values means "a response arrived and lacked the header".
+// all (the reply is not a valid HTTP status line, or the service closed the
+// connection without a word, as a service of another protocol does with a
+// request it cannot read). A non-nil result with no values means "a response
+// arrived and lacked the header". No reply before the read timed out or the
+// connection was reset is an error: it shows neither that the service is not
+// HTTP nor what its header is.
 func checkHSTS(conn *tls.Conn, host string) (*HSTSResult, error) {
 	// The host goes into the request as a header value: anything that could end the line or the
 	// header is refused, so the check can never send more than this one request.
@@ -34,6 +40,7 @@ func checkHSTS(conn *tls.Conn, host string) (*HSTSResult, error) {
 	}
 
 	var buf bytes.Buffer
+	var readErr error
 	chunk := make([]byte, 4096)
 	for buf.Len() < httpReadBudget {
 		n, err := conn.Read(chunk)
@@ -44,8 +51,12 @@ func checkHSTS(conn *tls.Conn, host string) (*HSTSResult, error) {
 			buf.Write(chunk[:n])
 		}
 		if err != nil {
+			readErr = err
 			break // EOF or timeout: parse whatever arrived
 		}
+	}
+	if buf.Len() == 0 && readErr != nil && !errors.Is(readErr, io.EOF) {
+		return nil, fmt.Errorf("no answer to the HTTP request: %w", readErr)
 	}
 	if !bytes.HasPrefix(buf.Bytes(), []byte("HTTP/1.")) {
 		return nil, nil //nolint:nilnil // "not speaking HTTP" is unknown, not an error
