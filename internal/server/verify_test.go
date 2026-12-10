@@ -84,7 +84,11 @@ func TestACertificateFindingIsNotFixedByAScanThatSawNoCertificate(t *testing.T) 
 			if sc := e.scanAndWait(a.ID); sc.Status != "done" {
 				t.Fatalf("the rescan did not finish: %+v", sc)
 			}
-			if v := verificationOf(t, e, id); v.Status != "waiting" || !strings.Contains(v.Detail, "could not check for CERT.EXPIRED") {
+			// A connection closed at once can reach the scanner as a reset, which ends the scan
+			// incomplete (seen on Windows); an incomplete scan proves nothing either, so the fix
+			// waits whichever way the scan ended.
+			v := verificationOf(t, e, id)
+			if v.Status != "waiting" || !strings.Contains(v.Detail, "could not check for CERT.EXPIRED") && !strings.Contains(v.Detail, "was incomplete") {
 				t.Fatalf("a scan that saw no certificate: %+v", v)
 			}
 			if f := fixes(t, e); len(f.Fixed) != 0 || len(f.BeingFixed) != 1 {
