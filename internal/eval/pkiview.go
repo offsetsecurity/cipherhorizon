@@ -153,8 +153,12 @@ type chain struct {
 	expired   bool     // every validation failed only on time
 	missing   bool
 	ocsp      *pki.SingleResponse
-	// keyHits are the root programs' CA-key rules that cover the chain's public path (keyPath).
-	keyHits []pki.KeyRuleHit
+	// keyHits are the root programs' CA-key rules that cover the chain's public path (keyPath) and
+	// every other path a client could build (keyRuleHits); keyJudged says it had a public path, and
+	// keyPrivate that it had none but is complete without one (a private CA's, or self-signed).
+	keyHits    []pki.KeyRuleHit
+	keyJudged  bool
+	keyPrivate bool
 }
 
 var crlReasons = map[int]string{0: "unspecified", 1: "keyCompromise", 2: "cACompromise", 3: "affiliationChanged",
@@ -268,8 +272,12 @@ func (c *ctx) analyseChains() {
 		if cr.Trusted || cr.TrustError != "" {
 			ch.view.OS = &pki.StoreResult{Store: "this machine", Trusted: cr.Trusted, Error: cr.TrustError}
 		}
-		if p := c.keyPath(ch); p != nil {
-			ch.keyHits = pki.KeyRuleHits(p, c.in.KeyRules, c.now)
+		if p, st := c.keyPath(ch); p != nil {
+			ch.keyJudged = true
+			ch.keyHits = c.keyRuleHits(ch, p, st)
+		} else if !ch.view.Public && !ch.missing {
+			top := s.Top()
+			ch.keyPrivate = ch.private || pki.SelfSigned(top) || top != leaf && top.IsCA
 		}
 
 		// Names (RFC 9525): the SANs, never the CN.

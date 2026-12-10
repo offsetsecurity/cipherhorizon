@@ -124,12 +124,17 @@ Services and ZeroSSL have changed what they issue; those are CA decisions, not t
 
 | Rule | Severity | Fires when | Source |
 |---|---|---|---|
-| `CERT.CA-KEY-POLICY` | medium before the first date that applies, high from it | the public path of a served chain has an ECDSA P-256 CA key (or, for Windows, root); also raised on CA certificates with a P-256 key found on hosts, in files and in imports | the four announcements above |
+| `CERT.CA-KEY-POLICY` | medium before the first date that applies, high from it | the public path of a served chain has an ECDSA P-256 CA key (or, for Windows, root); also raised on CA certificates with a P-256 key found on hosts and in files | the four announcements above |
 
 - **Judged on the public path.** The rules are applied to the path a bundled store found for the chain: the Chrome
   store's, else the Mozilla store's. The Apple and Microsoft root stores are not bundled, so their rules are judged
   on that same path. Major CAs' roots are in all four programs, but a chain that ends at a root only one program
-  carries can differ. A chain no bundled store trusts (a private CA) is not judged: the programs do not reach it.
+  carries can differ. A rule covers the chain only if it covers every path to that store the served certificates
+  allow: Windows' rule covers roots only, so a P-256 root the server also sends cross-signed by an RSA root does not
+  stop Windows clients, while a P-256 intermediate keeps Chrome's rule on both paths. A chain no bundled store
+  trusts (a private CA, or self-signed) is not judged: the programs do not reach it, and the check reads *not
+  applicable*. When the scan saw no complete chain (only the leaf, or an expired chain) it reads *not checked*, so a
+  fix is not verified on it.
 - **The Chrome store applies Chrome's rule during validation.** When more than one path reaches a Chrome root (a
   cross-signed CA), a path with no P-256 CA key is preferred, as a browser building paths would. Before the date the
   path is still trusted and the store result says it will not be (`keyRule`). From the date the Chrome store does
@@ -142,11 +147,11 @@ Services and ZeroSSL have changed what they issue; those are CA decisions, not t
   iOS 26 (Apple), and Windows 11 and Windows 10 Schannel (Windows, roots only). Before the date the row notes the
   day it stops connecting; from the date it fails with the reason. Firefox (no date), Android, Java, OpenSSL, Go and
   legacy systems that get no trust updates are unchanged.
-- **Certificates found elsewhere** (hosts, files, imports) are judged without a path: a CA certificate with an ECDSA
+- **Certificates found elsewhere** (hosts, files) are judged without a path: a CA certificate with an ECDSA
   P-256 key raises the finding, and a root (self-signed) also gets the Windows date. A root the Chrome store carries
   is medium before the date and high from it. Any other CA may be private, which the announcements do not cover, so
   it is low before the date and medium from it, and the detail says so. A record with only the key size reads 256-bit
-  ECDSA as P-256.
+  ECDSA as P-256. Imported certificates are not judged: a CBOM does not say whether a certificate is a CA.
 - **What the announcements leave open** is not guessed. None names a cut-off by issuance date, so every rule applies
   to every chain from its date. Chrome and Edge name no versions or enterprise exceptions. Microsoft names no roots
   and no mechanism for Windows, and says nothing of intermediates there. Re-read the announcements before February.

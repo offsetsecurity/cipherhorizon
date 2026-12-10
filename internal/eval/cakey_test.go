@@ -210,3 +210,88 @@ func TestCAKeyPolicyRulesCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("fired with no rules: %+v", f)
 	}
 }
+
+// A P-256 root the server also sends cross-signed by another root: Windows' rule covers roots only, so a
+// Windows client builds the path through the cross-sign and still connects (Amazon Root CA 3, P-256,
+// cross-signed by Starfield's RSA root, has this shape). Chrome's rule covers the P-256 key on both
+// paths, the root's own and the cross-sign that carries it.
+func TestCAKeyPolicyWindowsTakesTheCrossSignedPath(t *testing.T) {
+	p256Root := pkitest.NewRoot(t, "P256 Root", pkitest.CAOpts{Curve: elliptic.P256()})
+	otherRoot := pkitest.NewRoot(t, "Other Root", pkitest.CAOpts{Curve: elliptic.P384()})
+	cross := otherRoot.CrossSign(t, p256Root, pkitest.CAOpts{Curve: elliptic.P256()})
+	inter := p256Root.Intermediate(t, "Issuing CA", pkitest.CAOpts{Curve: elliptic.P384()})
+	var st []*pki.Store
+	for _, name := range []string{"Mozilla", "Chrome"} {
+		s, _ := pki.NewStore(name, "2026-06-01", true, []pki.Root{{DER: p256Root.Cert.Raw}, {DER: otherRoot.Cert.Raw}})
+		if name == "Chrome" {
+			s.SetKeyRules([]pki.KeyRule{chromeRule(t)})
+		}
+		st = append(st, s)
+	}
+	rep := v2(chainResult("tls-default", inter.Leaf(t, longCert), inter.Cert, cross))
+	between := evalAt(rep, windowsDate.Add(time.Hour), st)
+	f := findingOf(between, "CERT.CA-KEY-POLICY")
+	if f == nil || f.Severity != eval.Medium || strings.Contains(f.Detail, "Windows") ||
+		!strings.Contains(f.Detail, "Chrome, Microsoft Edge and Apple stop trusting this chain on 2027-03-15") {
+		t.Fatalf("finding %+v", f)
+	}
+	for _, id := range windowsClients {
+		if sim := simOf(t, between, id); !sim.Connects || strings.Contains(sim.Note+sim.Why, "P-256") || sim.TrustEnds != "" {
+			t.Errorf("%s: %+v", id, sim)
+		}
+	}
+	if sim := simOf(t, between, "chrome-131"); !sim.Connects || sim.TrustEnds != "2027-03-15" {
+		t.Errorf("Chrome: %+v", sim)
+	}
+
+	// Without the cross-sign the root's own path is the only one, and Windows' rule covers it.
+	rep = v2(chainResult("tls-default", inter.Leaf(t, longCert), inter.Cert))
+	if f := findingOf(evalAt(rep, windowsDate.Add(time.Hour), st), "CERT.CA-KEY-POLICY"); f == nil || f.Severity != eval.High ||
+		!strings.Contains(f.Detail, "Windows has not trusted ECDSA P-256 roots since 2027-02-23") {
+		t.Fatalf("finding without the cross-sign %+v", f)
+	}
+}
+
+// A rescan that cannot judge the chain (the server now sends only its leaf, so no bundled store finds a
+// path) does not prove the P-256 CA gone: the check reads not checked and a fix stays open. A chain the
+// rule judged and found clean is absence.
+func TestCAKeyPolicyNeedsAJudgedChainToBeAbsent(t *testing.T) {
+	root := pkitest.NewRoot(t, "Test Root", pkitest.CAOpts{Curve: elliptic.P384()})
+	inter := root.Intermediate(t, "WE-test", pkitest.CAOpts{Curve: elliptic.P256()})
+	leaf := inter.Leaf(t, longCert)
+	moz, _ := pki.NewStore("Mozilla", "2026-06-01", true, []pki.Root{{DER: root.Cert.Raw}})
+	chr, _ := pki.NewStore("Chrome", "2026-06-01", true, []pki.Root{{DER: root.Cert.Raw}})
+	chr.SetKeyRules([]pki.KeyRule{chromeRule(t)})
+	st := []*pki.Store{moz, chr}
+	at := marchDate.AddDate(0, 0, -30)
+
+	if ev := evalAt(v2(chainResult("tls-default", leaf, inter.Cert)), at, st); findingOf(ev, "CERT.CA-KEY-POLICY") == nil {
+		t.Fatal("the first scan does not fire")
+	}
+	ev := evalAt(v2(chainResult("tls-default", leaf)), at, st)
+	if got := checkResult(ev, "CERT.CA-KEY-POLICY"); got != "not-checked" || eval.CheckedAbsent(ev, "CERT.CA-KEY-POLICY") {
+		t.Errorf("leaf only: check %q, absent %v", got, eval.CheckedAbsent(ev, "CERT.CA-KEY-POLICY"))
+	}
+
+	rep, st384 := caKeyFixture(t, elliptic.P384(), elliptic.P384())
+	ev = evalAt(rep, at, st384)
+	if got := checkResult(ev, "CERT.CA-KEY-POLICY"); got != "not-found" || !eval.CheckedAbsent(ev, "CERT.CA-KEY-POLICY") {
+		t.Errorf("clean chain: check %q, absent %v", got, eval.CheckedAbsent(ev, "CERT.CA-KEY-POLICY"))
+	}
+}
+
+// A self-signed or private chain is outside the root programs: the check does not apply.
+func TestCAKeyPolicyDoesNotApplyToAPrivateChain(t *testing.T) {
+	_, st := caKeyFixture(t, elliptic.P384(), elliptic.P384())
+	private := pkitest.NewRoot(t, "Private Root", pkitest.CAOpts{})
+	inter := private.Intermediate(t, "Private CA", pkitest.CAOpts{})
+	for name, rep := range map[string]*tlsprobe.Report{
+		"private CA":  v2(chainResult("tls-default", inter.Leaf(t, longCert), inter.Cert)),
+		"self-signed": v2(chainResult("tls-default", private.Cert)),
+	} {
+		ev := evalAt(rep, marchDate.Add(time.Hour), st)
+		if got := checkResult(ev, "CERT.CA-KEY-POLICY"); got != "not-applicable" || findingOf(ev, "CERT.CA-KEY-POLICY") != nil {
+			t.Errorf("%s: check %q, findings %v", name, got, ev.Findings)
+		}
+	}
+}

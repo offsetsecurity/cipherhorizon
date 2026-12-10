@@ -1,7 +1,7 @@
 // Clients (PRD-018): what each named client would negotiate with this server, simulated from
 // the scan. The page answers, in order: who connects and who does not (and why); what each gets
 // (version, suite, group, forward secrecy, post-quantum); then the profiles' provenance.
-import { h, toCSV, fmtDay } from '../dom.js';
+import { h, toCSV, fmtCalDay } from '../dom.js';
 import { api } from '../api.js';
 import { button } from '../ui.js';
 import { stackBar } from '../viz.js';
@@ -46,7 +46,7 @@ function trustEnding(c, at) {
 function trustBadge(c, at) {
   const t = trustEnding(c, at);
   if (!t) return null;
-  const day = fmtDay(t.day);
+  const day = fmtCalDay(t.day);
   const text = t.will ? `stops connecting ${day}` : t.later ? `may fail from ${day}` : `may fail since ${day}`;
   return h('span', { class: 'badge b-warn', title: c.note }, '⚠ ', text);
 }
@@ -84,7 +84,7 @@ function stopping(sims, at) {
   return groups.sort((a, b) => a.day.localeCompare(b.day) || Number(b.will) - Number(a.will));
 }
 
-const stoppingLine = (g) => `${plural(g.list.length, 'client')} ${g.will ? (g.list.length === 1 ? 'stops' : 'stop') : 'may stop'} connecting on ${fmtDay(g.day)}`;
+const stoppingLine = (g) => `${plural(g.list.length, 'client')} ${g.will ? (g.list.length === 1 ? 'stops' : 'stop') : 'may stop'} connecting on ${fmtCalDay(g.day)}`;
 
 function csv(ctx, sims) {
   const rows = sims.map((c) => [c.name, c.released, c.connects ? 'connects' : 'cannot connect', c.version || '', c.suite || '', c.group || '',
@@ -152,5 +152,5 @@ export function clientsCard(ctx) {
     bar.bar, bar.legend,
     failing.length ? h('p', { class: 'cl-failing' }, h('b', null, 'Cannot connect: '), failing.map((c) => c.name).join(', '), '.') : null,
     ...stopping(sims, ctx.ev.evaluatedAt).map((g) => h('p', { class: 'cl-failing' },
-      h('b', null, `${g.will ? 'Stop' : 'May stop'} connecting on ${fmtDay(g.day)}: `), g.list.map((c) => c.name).join(', '), '.')));
+      h('b', null, `${g.will ? 'Stop' : 'May stop'} connecting on ${fmtCalDay(g.day)}: `), g.list.map((c) => c.name).join(', '), '.')));
 }

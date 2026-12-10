@@ -42,10 +42,11 @@ var caKeyCitations = []Citation{
 }
 
 // keyPath is the path the root programs' rules are judged on: the one the bundled Chrome store found
-// (validated, or stopped only by a constraint or a CA-key rule), else another bundled store's. Nil when
-// no bundled store has such a path: a private or untrusted chain, which the root programs do not reach,
-// an expired one (the expiry finding covers it) or one through a listed key (CERT.DISTRUSTED-KEY).
-func (c *ctx) keyPath(ch *chain) []*x509.Certificate {
+// (validated, or stopped only by a constraint or a CA-key rule), else another bundled store's, with that
+// store (nil if the input does not carry it). Nil when no bundled store has such a path: a private or
+// untrusted chain, which the root programs do not reach, an expired one (the expiry finding covers it) or
+// one through a listed key (CERT.DISTRUSTED-KEY).
+func (c *ctx) keyPath(ch *chain) ([]*x509.Certificate, *pki.Store) {
 	var res *pki.StoreResult
 	for i := range ch.view.Trust {
 		r := &ch.view.Trust[i]
@@ -57,7 +58,7 @@ func (c *ctx) keyPath(ch *chain) []*x509.Certificate {
 		}
 	}
 	if res == nil || ch.served == nil {
-		return nil
+		return nil, nil
 	}
 	var st *pki.Store
 	for _, s := range c.in.Stores {
@@ -78,11 +79,89 @@ func (c *ctx) keyPath(ch *chain) []*x509.Certificate {
 			x = st.Cert(sha)
 		}
 		if x == nil {
-			return nil
+			return nil, nil
 		}
 		path = append(path, x)
 	}
-	return path
+	return path, st
+}
+
+// keyRuleHits are the rules that cover the chain: those that cover path and every other path to
+// the store a client could build from the served certificates. A client whose program's rule covers
+// one path takes another if there is one: Windows' rule covers roots only, so a P-256 root the
+// server also sends cross-signed by an RSA root still connects on Windows, while the P-256
+// intermediate below it keeps Chrome's rule on every path.
+func (c *ctx) keyRuleHits(ch *chain, path []*x509.Certificate, st *pki.Store) []pki.KeyRuleHit {
+	hits := pki.KeyRuleHits(path, c.in.KeyRules, c.now)
+	if st == nil || len(hits) == 0 {
+		return hits
+	}
+	paths := pki.Paths(ch.served, st)
+	var out []pki.KeyRuleHit
+	for _, h := range hits {
+		if !c.otherPath(h, paths, st) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// otherPath says whether one of paths escapes the rule behind hit: no CA key on it is one the rule
+// covers, no listed key is on it, and its CA certificates are valid when the rule applies (now, or
+// the rule's date if that is later).
+func (c *ctx) otherPath(hit pki.KeyRuleHit, paths [][]*x509.Certificate, st *pki.Store) bool {
+	var rule pki.KeyRule
+	for _, r := range c.in.KeyRules {
+		if r.ID == hit.Rule {
+			rule = r
+		}
+	}
+	at := c.now
+	if rule.From.After(at) {
+		at = rule.From
+	}
+	for _, p := range paths {
+		if len(pki.KeyRuleHits(p, []pki.KeyRule{rule}, at)) > 0 || len(c.in.Distrust.ListedOnPathIn(p, st.Name)) > 0 {
+			continue
+		}
+		valid := true
+		for _, x := range p[1:] {
+			if at.Before(x.NotBefore) || at.After(x.NotAfter) {
+				valid = false
+			}
+		}
+		if valid {
+			return true
+		}
+	}
+	return false
+}
+
+// caKeyResult is the CA-key check's result when it found nothing. Not found when a served chain had a
+// public path the rules were judged on. Not applicable when every served chain is complete without one
+// (a private CA's, or self-signed): the root programs do not reach it. Otherwise not checked: with only
+// the leaf sent, or an expired chain, "no CA key a rule covers" is not something the scan found, and a
+// fix must not be verified on it.
+func (c *ctx) caKeyResult() string {
+	judged, private, other := false, 0, 0
+	for _, ch := range c.chains {
+		switch {
+		case ch.served == nil || ch.cr.NoSNI:
+		case ch.keyJudged:
+			judged = true
+		case ch.keyPrivate:
+			private++
+		default:
+			other++
+		}
+	}
+	switch {
+	case judged:
+		return "not-found"
+	case private > 0 && other == 0:
+		return "not-applicable"
+	}
+	return "not-checked"
 }
 
 // caKeyPolicyHit is the chain rule: every program rule that covers the chain's public path.
@@ -185,8 +264,8 @@ func daysUntil(now, t time.Time) string {
 	return fmt.Sprintf("in %d days, about %d months", d, int(math.Round(float64(d)/30.44)))
 }
 
-// caKeyRuleForCertificate is the same rule for one certificate found anywhere (a host, a file, an
-// import): a CA certificate whose own key the programs' rules cover. Windows' rule covers roots only.
+// caKeyRuleForCertificate is the same rule for one certificate found on a host or in a file (an
+// imported CBOM does not say whether a certificate is a CA): a CA certificate whose own key the programs' rules cover. Windows' rule covers roots only.
 // A root the bundled Chrome store carries is judged as the programs judge it; any other CA certificate
 // may be private, which the announcements do not cover, so it is a lower-severity reminder.
 func caKeyRuleForCertificate(f CertificateFacts, label string, now time.Time) (string, Severity, bool) {

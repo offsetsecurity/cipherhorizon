@@ -3,7 +3,7 @@
 // (every check run, found or not, with evidence); CBOM (the endpoint's CycloneDX CBOM).
 // Everything the target or its certificates supplied reaches the page through the
 // textContent-only DOM builder.
-import { h, svg, clear, fmtDate, fmtDay, daysUntil } from '../dom.js';
+import { h, svg, clear, fmtDate, fmtDay, fmtCalDay, daysUntil } from '../dom.js';
 import { levelClass, levelName } from '../charts.js';
 import { badge, sevBadge, evidenceBadge, citations, bandTone, bandWord, button } from '../ui.js';
 import { tlsConfiguration, weakestAlgorithm, certHref, crlSummary, oldStoresChip } from './tls-config.js';
@@ -16,8 +16,8 @@ import { clientsCard } from './clients.js';
 function trustChip(t) {
   const k = t.keyRule;
   if (t.trusted && k && !k.inForce) {
-    return h('span', { class: 'tchip tchip-warn', title: `${t.store} stops trusting this chain on ${fmtDay(k.from)}: the CA "${k.name}" has an ECDSA ${k.curve} key` },
-      `${t.store} ✓ until ${fmtDay(k.from)}`);
+    return h('span', { class: 'tchip tchip-warn', title: `${t.store} stops trusting this chain on ${fmtCalDay(k.from)}: the CA "${k.name}" has an ECDSA ${k.curve} key` },
+      `${t.store} ✓ until ${fmtCalDay(k.from)}`);
   }
   return h('span', { class: `tchip ${t.trusted ? 'tchip-good' : 'tchip-bad'}`, title: t.trusted ? '' : (t.distrust || t.error || '') }, `${t.store} ${t.trusted ? '✓' : '✕'}`);
 }
