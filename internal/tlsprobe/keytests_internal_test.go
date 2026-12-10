@@ -58,7 +58,7 @@ func untestedNote(p *prober) string {
 func TestDescribeChainTestsEveryKeyOfAnOrdinaryChain(t *testing.T) {
 	c := keyTestCert(t)
 	p := keyTestProber()
-	res := p.describeChain(context.Background(), "tls-default", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{c, c, c}})
+	res := p.describeChain(context.Background(), "tls-default", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{c, c, c}}, true)
 	for i, ci := range res.Chain {
 		if ci.KeyTests == nil {
 			t.Errorf("certificate %d: key not tested", i)
@@ -69,8 +69,8 @@ func TestDescribeChainTestsEveryKeyOfAnOrdinaryChain(t *testing.T) {
 	}
 }
 
-// A server cannot make the scan test any number of keys: past the first pki.MaxServedCerts the
-// certificates are described but their keys are not tested, and the note says how many.
+// A server cannot make the scan test any number of keys: only the first pki.MaxServedCerts
+// certificates are analysed, every one of their keys is tested, and the note says the chain was cut.
 func TestDescribeChainTestsOnlyTheFirstServedCerts(t *testing.T) {
 	c := keyTestCert(t)
 	chain := make([]*x509.Certificate, pki.MaxServedCerts+3)
@@ -78,17 +78,20 @@ func TestDescribeChainTestsOnlyTheFirstServedCerts(t *testing.T) {
 		chain[i] = c
 	}
 	p := keyTestProber()
-	res := p.describeChain(context.Background(), "raw-tlsv1.2", &tls.ConnectionState{PeerCertificates: chain})
-	if len(res.Chain) != len(chain) {
-		t.Fatalf("described %d of %d certificates", len(res.Chain), len(chain))
+	res := p.describeChain(context.Background(), "raw-tlsv1.2", &tls.ConnectionState{PeerCertificates: chain}, true)
+	if len(res.Chain) != pki.MaxServedCerts {
+		t.Fatalf("described %d of %d certificates, want the first %d", len(res.Chain), len(chain), pki.MaxServedCerts)
 	}
 	for i, ci := range res.Chain {
-		if tested := ci.KeyTests != nil; tested != (i < pki.MaxServedCerts) {
-			t.Errorf("certificate %d: tested %v", i, tested)
+		if ci.KeyTests == nil {
+			t.Errorf("certificate %d: key not tested", i)
 		}
 	}
-	if n := untestedNote(p); !strings.Contains(n, "3 of the 19") {
-		t.Errorf("note: %q", n)
+	if n := untestedNote(p); n != "" {
+		t.Errorf("unexpected note: %s", n)
+	}
+	if !strings.Contains(strings.Join(p.notes, "\n"), "the server sent 19 certificates; the first 16 were analysed") {
+		t.Errorf("no note that the chain was cut: %q", p.notes)
 	}
 }
 
@@ -103,7 +106,7 @@ func TestDescribeChainSkipsAnOversizedRSAKey(t *testing.T) {
 	}
 	at, over := withKey(maxTestedRSABits), withKey(maxTestedRSABits+1)
 	p := keyTestProber()
-	res := p.describeChain(context.Background(), "raw-tlsv1.2", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{over, at}})
+	res := p.describeChain(context.Background(), "raw-tlsv1.2", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{over, at}}, true)
 	if res.Chain[0].KeyTests != nil {
 		t.Errorf("a %d-bit RSA key was tested", maxTestedRSABits+1)
 	}
@@ -121,7 +124,7 @@ func TestDescribeChainStopsTestingWhenTheScanIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	p := keyTestProber()
-	res := p.describeChain(ctx, "tls-default", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{c, c}})
+	res := p.describeChain(ctx, "tls-default", &tls.ConnectionState{PeerCertificates: []*x509.Certificate{c, c}}, true)
 	for i, ci := range res.Chain {
 		if ci.KeyTests != nil {
 			t.Errorf("certificate %d: tested after the scan was cancelled", i)
@@ -129,5 +132,8 @@ func TestDescribeChainStopsTestingWhenTheScanIsCancelled(t *testing.T) {
 	}
 	if n := untestedNote(p); !strings.Contains(n, "2 of the 2") {
 		t.Errorf("note: %q", n)
+	}
+	if !p.incomplete.Load() {
+		t.Error("a scan whose keys went untested because it was cancelled is not marked incomplete")
 	}
 }

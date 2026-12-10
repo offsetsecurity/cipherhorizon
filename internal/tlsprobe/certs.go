@@ -2,7 +2,6 @@ package tlsprobe
 
 import (
 	"context"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -14,6 +13,7 @@ import (
 	"github.com/offsetsecurity/cipherhorizon/internal/pki"
 	"github.com/offsetsecurity/cipherhorizon/internal/tlsprobe/registry"
 	"github.com/offsetsecurity/cipherhorizon/internal/tlsprobe/wire"
+	"github.com/offsetsecurity/cipherhorizon/internal/weakkey"
 )
 
 // Suite lists for the restricted TLS 1.2-and-earlier handshakes that coax a
@@ -95,6 +95,7 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 		noSNI      string
 		noSNIState *tls.ConnectionState
 		noSNIKey   string
+		noSNIErr   error
 	)
 	for i, a := range attempts {
 		if ctx.Err() != nil {
@@ -118,16 +119,19 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 		}
 		if a.source == "no-sni" {
 			// Judged after the raw chains are in: the default handshake may have failed.
-			noSNIState, noSNIKey = state, key
+			noSNIState, noSNIKey, noSNIErr = state, key, err
 			continue
 		}
 		if idx, seen := byLeaf[key]; seen {
 			results[idx].Source += ", " + a.source
 			p.mergeRevocation(&results[idx], state)
+			if err == nil {
+				results[idx].KeyUnproven = false
+			}
 			continue
 		}
 		byLeaf[key] = len(results)
-		results = append(results, p.describeChain(ctx, a.source, state))
+		results = append(results, p.describeChain(ctx, a.source, state, err == nil))
 	}
 
 	// Chains Go's TLS client could not reach (suites it does not offer, or a
@@ -139,13 +143,22 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 			continue
 		}
 		for _, rc := range e.chains {
+			if ctx.Err() != nil {
+				p.incomplete.Store(true)
+				break
+			}
 			fp := sha256.Sum256(rc.ders[0])
 			key := hex.EncodeToString(fp[:])
 			if _, seen := byLeaf[key]; seen {
 				continue
 			}
+			ders := rc.ders
+			if len(ders) > pki.MaxServedCerts {
+				p.note("%s: a raw flight carried %d certificates; the first %d were analysed", v, len(ders), pki.MaxServedCerts)
+				ders = ders[:pki.MaxServedCerts]
+			}
 			var certs []*x509.Certificate
-			for _, der := range rc.ders {
+			for _, der := range ders {
 				c, err := x509.ParseCertificate(der)
 				if err != nil {
 					break
@@ -164,7 +177,8 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 			if defaultFP == "" {
 				defaultFP = key
 			}
-			results = append(results, p.describeChain(ctx, source, &tls.ConnectionState{PeerCertificates: certs}))
+			// A raw flight is read before the server proves anything: the chain is unproven.
+			results = append(results, p.describeChain(ctx, source, &tls.ConnectionState{PeerCertificates: certs}, false))
 		}
 	}
 	if noSNIState != nil {
@@ -172,7 +186,7 @@ func (p *prober) certificates(ctx context.Context, legacy map[wire.Version]*lega
 			noSNI = "same"
 		} else {
 			noSNI = "different"
-			r := p.describeChain(ctx, "no-sni", noSNIState)
+			r := p.describeChain(ctx, "no-sni", noSNIState, noSNIErr == nil)
 			r.NoSNI = true
 			results = append(results, r)
 		}
@@ -272,10 +286,8 @@ func negotiatedFrom(st *tls.ConnectionState, err error) *Negotiated {
 	return n
 }
 
-// maxTestedRSABits is the largest RSA modulus the weak-key tests run on. Their cost grows with the
-// modulus and crypto/x509 sets no upper limit, so a server could otherwise hold the scan with one
-// huge key. No key in use is larger, and it is the limit golang.org/x/crypto/ssh applies.
-const maxTestedRSABits = 16384
+// maxTestedRSABits is the largest RSA modulus the weak-key tests run on (weakkey.MaxRSABits).
+const maxTestedRSABits = weakkey.MaxRSABits
 
 // keyTestable reports whether the weak-key tests run on the key of the certificate at position i
 // of a served chain. The server decides how many certificates it sends and how large their keys
@@ -284,35 +296,42 @@ const maxTestedRSABits = 16384
 // maxTestedRSABits, and not once the scan's time is up. A key left untested has no KeyTests, and
 // the evaluation then shows the weak-key checks as not checked rather than passed.
 func keyTestable(ctx context.Context, i int, pub any) bool {
-	if i >= pki.MaxServedCerts || ctx.Err() != nil {
-		return false
-	}
-	if k, ok := pub.(*rsa.PublicKey); ok && k != nil && k.N != nil && k.N.BitLen() > maxTestedRSABits {
-		return false
-	}
-	return true
+	return i < pki.MaxServedCerts && ctx.Err() == nil && !weakkey.RSATooLarge(pub)
 }
 
 // describeChain describes a presented chain, keeps its raw bytes for
 // evaluation, and checks its name. Trust against the bundled root stores is
 // decided in evaluation, from the raw certificates; the OS store is consulted
-// here only when Options.OSTrust is set.
-func (p *prober) describeChain(ctx context.Context, source string, st *tls.ConnectionState) CertResult {
+// here only when Options.OSTrust is set. proven says whether the handshake
+// that showed the chain completed, proving the server holds the leaf's key.
+//
+// At most pki.MaxServedCerts certificates are described. The weak-key tests run
+// on the keys keyTestable allows and stop when ctx ends: the keys not tested are
+// left without results, noted, and a scan cut short is marked incomplete.
+func (p *prober) describeChain(ctx context.Context, source string, st *tls.ConnectionState, proven bool) CertResult {
 	chain := st.PeerCertificates
-	res := CertResult{Source: source}
+	if len(chain) > pki.MaxServedCerts {
+		p.note("%s: the server sent %d certificates; the first %d were analysed", source, len(chain), pki.MaxServedCerts)
+		chain = chain[:pki.MaxServedCerts]
+	}
+	res := CertResult{Source: source, KeyUnproven: !proven}
 	untested := 0
 	for i, c := range chain {
 		ci := describeCert(c)
 		if keyTestable(ctx, i, c.PublicKey) {
-			ci.KeyTests = TestKey(c.PublicKey)
-		} else {
+			ci.KeyTests = TestKeyContext(ctx, c.PublicKey)
+		}
+		if ci.KeyTests == nil {
 			untested++
+			if ctx.Err() != nil {
+				p.incomplete.Store(true)
+			}
 		}
 		res.Chain = append(res.Chain, ci)
 	}
 	if untested > 0 {
-		p.note("%s: weak-key tests not run on %d of the %d certificates served (they run on the first %d, on RSA keys up to %d bits, and not after the scan's time is up), so the weak-key checks are not checked",
-			source, untested, len(chain), pki.MaxServedCerts, maxTestedRSABits)
+		p.note("%s: weak-key tests not run on %d of the %d certificates analysed (they run on RSA keys up to %d bits, and not after the scan's time is up), so the weak-key checks are not checked",
+			source, untested, len(chain), maxTestedRSABits)
 	}
 	leaf := chain[0]
 	res.OCSPStaple, res.TLSSCTs = p.revocationData(st)
@@ -320,7 +339,9 @@ func (p *prober) describeChain(ctx context.Context, source string, st *tls.Conne
 	if p.opts.OSTrust {
 		inter := x509.NewCertPool()
 		for _, c := range chain[1:] {
-			inter.AddCert(c)
+			if !weakkey.RSATooLarge(c.PublicKey) { // no client verifies a signature by such a key
+				inter.AddCert(c)
+			}
 		}
 		_, err := leaf.Verify(x509.VerifyOptions{
 			Intermediates: inter, CurrentTime: p.opts.Now(),
