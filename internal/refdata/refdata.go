@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/offsetsecurity/cipherhorizon/internal/pki"
+	"github.com/offsetsecurity/cipherhorizon/internal/policy"
 )
 
 // Source describes where a bundled list came from.
@@ -136,7 +137,45 @@ func loadStores() {
 	storesOnce.Do(func() {
 		mozilla = buildStore("Mozilla", mozillaSource, mozillaRoots)
 		chrome = buildStore("Chrome", chromeSource, chromeRoots)
+		chrome.SetKeyRules(ChromeKeyRules())
 	})
+}
+
+// keyRuleMilestones are the root programs' rules on CA keys: which policy-catalog milestone, who
+// applies it, and whether it judges only the root. The dates and sources come from the catalog.
+var keyRuleMilestones = []struct {
+	milestone, program string
+	rootOnly           bool
+}{
+	{"windows.p256-roots-removed", "Windows", true},
+	{"chrome.p256-ca-keys-distrusted", "Chrome", false},
+	{"edge.p256-ca-keys-distrusted", "Microsoft Edge", false},
+	{"apple.p256-ca-keys-blocked", "Apple", false},
+}
+
+// KeyRules are every root program's announced rules on the CA keys of a path, earliest first:
+// Windows removes ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge and Apple stop trusting
+// any ECDSA P-256 CA key on a chain from 2027-03-15. Mozilla has announced no date.
+func KeyRules() []pki.KeyRule {
+	c := policy.Default()
+	out := make([]pki.KeyRule, 0, len(keyRuleMilestones))
+	for _, k := range keyRuleMilestones {
+		m := c.MustMilestone(k.milestone)
+		d, _ := c.Document(m.Document)
+		out = append(out, pki.KeyRule{ID: m.ID, Program: k.program, Algorithm: "ECDSA", Curve: "P-256", RootOnly: k.rootOnly, From: m.Start(), Source: d.URL})
+	}
+	return out
+}
+
+// ChromeKeyRules are the rules the bundled Chrome store applies during path validation.
+func ChromeKeyRules() []pki.KeyRule {
+	var out []pki.KeyRule
+	for _, r := range KeyRules() {
+		if r.Program == "Chrome" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Stores returns the bundled root stores, Mozilla first. The values are shared

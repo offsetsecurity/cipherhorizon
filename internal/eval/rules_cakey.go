@@ -1,0 +1,231 @@
+package eval
+
+import (
+	"crypto/x509"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/offsetsecurity/cipherhorizon/internal/pki"
+	"github.com/offsetsecurity/cipherhorizon/internal/policy"
+	"github.com/offsetsecurity/cipherhorizon/internal/refdata"
+)
+
+// CERT.CA-KEY-POLICY: the root programs' dated rules on the CA keys of a chain (refdata.KeyRules, from
+// the policy catalog). Windows removes ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge and
+// Apple stop trusting any ECDSA P-256 CA key on a chain from 2027-03-15. The rules are judged on the
+// path a bundled store found for the chain (keyPath); Chrome's is also applied by path validation to
+// the bundled Chrome store, so its trust verdict changes on the date. The finding warns before a date
+// and states the distrust after it; the trust verdict beside it is never replaced.
+
+const (
+	caKeyPolicyTitle  = "Browsers and operating systems stop trusting a CA key on the chain"
+	caKeyPolicyRemedy = "Get a certificate from a CA chain in which no CA key, intermediate or root, is ECDSA P-256: an ECDSA P-384 or RSA chain (Chrome and Edge ask for a CA that is ideally CNSA 1.0 compliant). " +
+		"Your server's own key is not covered, though Chrome also advises moving it off P-256. Most ACME clients and CAs let you choose the chain or the key type that selects it."
+)
+
+// citeDocument cites a policy-catalog document.
+func citeDocument(id string) Citation {
+	d, ok := policy.Default().Document(id)
+	if !ok {
+		panic("eval: policy catalog has no document " + id)
+	}
+	return Citation{Title: d.Title + " (" + d.Publisher + ", " + d.Published + ")", URL: d.URL}
+}
+
+// caKeyCitations are the four announcements the rules come from.
+var caKeyCitations = []Citation{
+	citeDocument("chrome-p256-ca-keys"), citeDocument("microsoft-edge-p256-ca-keys"),
+	citeDocument("microsoft-trp-p256-roots"), citeDocument("apple-root-program-2-1"),
+}
+
+// keyPath is the path the root programs' rules are judged on: the one the bundled Chrome store found
+// (validated, or stopped only by a constraint or a CA-key rule), else another bundled store's. Nil when
+// no bundled store has such a path: a private or untrusted chain, which the root programs do not reach,
+// an expired one (the expiry finding covers it) or one through a listed key (CERT.DISTRUSTED-KEY).
+func (c *ctx) keyPath(ch *chain) []*x509.Certificate {
+	var res *pki.StoreResult
+	for i := range ch.view.Trust {
+		r := &ch.view.Trust[i]
+		if len(r.Path) == 0 || len(r.Listed) > 0 || !r.Trusted && r.Distrust == "" {
+			continue
+		}
+		if res == nil || r.Store == "Chrome" {
+			res = r
+		}
+	}
+	if res == nil || ch.served == nil {
+		return nil
+	}
+	var st *pki.Store
+	for _, s := range c.in.Stores {
+		if s.Name == res.Store {
+			st = s
+		}
+	}
+	bySHA := map[string]*x509.Certificate{}
+	for _, x := range ch.served.Certs {
+		if x != nil {
+			bySHA[pki.Fingerprint(x)] = x
+		}
+	}
+	path := make([]*x509.Certificate, 0, len(res.Path))
+	for _, sha := range res.Path {
+		x := bySHA[sha]
+		if x == nil && st != nil {
+			x = st.Cert(sha)
+		}
+		if x == nil {
+			return nil
+		}
+		path = append(path, x)
+	}
+	return path
+}
+
+// caKeyPolicyHit is the chain rule: every program rule that covers the chain's public path.
+func caKeyPolicyHit(c *ctx, ch *chain) (string, Severity, bool) {
+	if len(ch.keyHits) == 0 {
+		return "", "", false
+	}
+	d := ch.label() + ": " + strings.Join(describeKeyHits(c.now, ch.keyHits, "this chain"), ". ")
+	if other := c.uncoveredChain(); other != "" {
+		d += fmt.Sprintf(". The server also serves a chain these rules do not cover (%s), but a client that offers ECDSA is usually given this one: removing this chain, or reissuing it from a P-384 or RSA chain, fixes it", other)
+	}
+	if anyInForce(ch.keyHits) {
+		return d, High, true
+	}
+	return d, "", true
+}
+
+func anyInForce(hits []pki.KeyRuleHit) bool {
+	for _, h := range hits {
+		if h.InForce {
+			return true
+		}
+	}
+	return false
+}
+
+// describeKeyHits says, one sentence per date and certificate, who stops trusting what and when,
+// earliest first. what names the thing trusted ("this chain", "any chain through it").
+func describeKeyHits(now time.Time, hits []pki.KeyRuleHit, what string) []string {
+	type group struct {
+		h        pki.KeyRuleHit
+		programs []string
+	}
+	var groups []*group
+	for _, h := range hits {
+		var g *group
+		for _, x := range groups {
+			if x.h.From.Equal(h.From) && x.h.RootOnly == h.RootOnly && x.h.Cert == h.Cert {
+				g = x
+			}
+		}
+		if g == nil {
+			g = &group{h: h}
+			groups = append(groups, g)
+		}
+		g.programs = append(g.programs, h.Program)
+	}
+	sort.SliceStable(groups, func(i, j int) bool { return groups[i].h.From.Before(groups[j].h.From) })
+	var out []string
+	for _, g := range groups {
+		h, who := g.h, storeList(g.programs)
+		plural := len(g.programs) > 1
+		verb := map[bool]string{false: "stops", true: "stop"}[plural]
+		has := map[bool]string{false: "has", true: "have"}[plural]
+		object, why := what, ""
+		if h.RootOnly {
+			object = fmt.Sprintf("ECDSA %s roots", h.Curve)
+			if what == "this chain" {
+				why = fmt.Sprintf(", and this chain ends at the root %q", h.Name)
+			}
+		} else {
+			pos := "intermediate"
+			if h.Root {
+				pos = "root"
+			}
+			if what == "this chain" {
+				why = fmt.Sprintf(": the %s %q has an ECDSA %s key", pos, h.Name, h.Curve)
+			}
+		}
+		if h.InForce {
+			out = append(out, fmt.Sprintf("%s %s not trusted %s since %s%s", who, has, object, fmtDate(h.From), why))
+		} else {
+			out = append(out, fmt.Sprintf("%s %s trusting %s on %s (%s)%s", who, verb, object, fmtDate(h.From), daysUntil(now, h.From), why))
+		}
+	}
+	return out
+}
+
+// uncoveredChain labels a served chain (sent to clients that name the server) that a bundled store
+// trusts and no program rule covers, or returns "".
+func (c *ctx) uncoveredChain() string {
+	for _, ch := range c.chains {
+		if ch.served == nil || ch.cr.NoSNI || len(ch.trustedBy) == 0 || len(ch.keyHits) > 0 {
+			continue
+		}
+		return ch.label()
+	}
+	return ""
+}
+
+// daysUntil says how far off a date is, in whole days rounded up.
+func daysUntil(now, t time.Time) string {
+	d := int(math.Ceil(t.Sub(now).Hours() / 24))
+	switch {
+	case d <= 1:
+		return "tomorrow"
+	case d < 60:
+		return fmt.Sprintf("in %d days", d)
+	}
+	return fmt.Sprintf("in %d days, about %d months", d, int(math.Round(float64(d)/30.44)))
+}
+
+// caKeyRuleForCertificate is the same rule for one certificate found anywhere (a host, a file, an
+// import): a CA certificate whose own key the programs' rules cover. Windows' rule covers roots only.
+// A root the bundled Chrome store carries is judged as the programs judge it; any other CA certificate
+// may be private, which the announcements do not cover, so it is a lower-severity reminder.
+func caKeyRuleForCertificate(f CertificateFacts, label string, now time.Time) (string, Severity, bool) {
+	if !f.IsCA || f.KeyAlgorithm != "ECDSA" {
+		return "", "", false
+	}
+	curve := f.Curve
+	if curve == "" && f.KeyBits == 256 {
+		curve = "P-256" // certinfo names the curve; older records carry only the size
+	}
+	var hits []pki.KeyRuleHit
+	for _, r := range refdata.KeyRules() {
+		if r.Curve != curve || r.RootOnly && !f.SelfSigned {
+			continue
+		}
+		hits = append(hits, pki.KeyRuleHit{Rule: r.ID, Program: r.Program, Curve: r.Curve, RootOnly: r.RootOnly, From: r.From,
+			InForce: !now.Before(r.From), Name: label, Root: f.SelfSigned, Source: r.Source})
+	}
+	if len(hits) == 0 {
+		return "", "", false
+	}
+	inChrome := false
+	for _, s := range refdata.Stores() {
+		if s.Name == "Chrome" {
+			_, inChrome = s.Root(strings.ToLower(f.SHA256))
+		}
+	}
+	when := strings.Join(describeKeyHits(now, hits, "any chain through it"), ". ")
+	if inChrome {
+		sev := Medium
+		if anyInForce(hits) {
+			sev = High
+		}
+		return fmt.Sprintf("%s is a root in the Chrome Root Store with an ECDSA %s key. %s, whatever key the server's own certificate has", label, curve, when), sev, true
+	}
+	sev := Low
+	if anyInForce(hits) {
+		sev = Medium
+	}
+	return fmt.Sprintf("%s is a CA certificate with an ECDSA %s key. If it is publicly trusted, or chains to a publicly trusted root: %s. "+
+		"The announcements do not cover private CAs; if this one is private, plan its replacement with the rest of your post-quantum work", label, curve, when), sev, true
+}

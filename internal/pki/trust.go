@@ -29,6 +29,11 @@ type StoreResult struct {
 	// is outside its validity at the evaluation time: the expiry finding covers
 	// it, so "untrusted" is not raised a second time.
 	ExpiredOnly bool `json:"expiredOnly,omitempty"`
+	// KeyRule is set when every path to this store has a CA key one of the store's
+	// rules covers (Store.SetKeyRules). Before the rule is in force the path is
+	// still trusted and this says it will not be; once in force it is the
+	// Distrust reason.
+	KeyRule *KeyRuleHit `json:"keyRule,omitempty"`
 }
 
 // Validate builds a path from the served leaf to an anchor in store, using the
@@ -83,6 +88,8 @@ func Validate(s *Served, store *Store, now time.Time, sctTimes []time.Time, dl *
 	var reasons []string
 	var listed []ListedOn
 	var listedPath []*x509.Certificate
+	var ruled *KeyRuleHit // the first path a CA-key rule covers
+	var ruledPath []*x509.Certificate
 	for _, ch := range chains {
 		root := ch[len(ch)-1]
 		r, ok := store.Root(Fingerprint(root))
@@ -100,7 +107,25 @@ func Validate(s *Served, store *Store, now time.Time, sctTimes []time.Time, dl *
 			reasons = append(reasons, why)
 			continue
 		}
+		// A CA-key rule: prefer a path it does not cover, as a client building
+		// paths would.
+		if store.Constrained {
+			if h, ok := store.keyRuleHit(ch, now); ok {
+				if ruled == nil {
+					ruled, ruledPath = &h, ch
+				}
+				if h.InForce {
+					reasons = append(reasons, h.Reason(store.Name))
+				}
+				continue
+			}
+		}
 		res.Trusted, res.Path = true, chainSHAs(ch)
+		return res
+	}
+	if ruled != nil && !ruled.InForce {
+		// Trusted today, only through paths the rule will cover.
+		res.Trusted, res.Path, res.KeyRule = true, chainSHAs(ruledPath), ruled
 		return res
 	}
 	if len(reasons) == 0 {
@@ -109,6 +134,9 @@ func Validate(s *Served, store *Store, now time.Time, sctTimes []time.Time, dl *
 	}
 	res.Distrust = strings.Join(dedupe(reasons), "; ")
 	res.Path = chainSHAs(chains[0])
+	if ruled != nil {
+		res.Path, res.KeyRule = chainSHAs(ruledPath), ruled
+	}
 	if listed != nil {
 		res.Path, res.Listed = chainSHAs(listedPath), listed
 	}

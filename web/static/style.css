@@ -2041,6 +2041,9 @@ a.stdrow-seg:hover { filter: brightness(1.15); }
 .cl-flags { display: flex; flex-wrap: wrap; gap: 4px; }
 .cl-group { margin-top: 16px; }
 .cl-failing { margin: 10px 0 0; color: var(--text-2); }
+.cl-stopping { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cl-stopping-head { margin: 0 0 8px; color: var(--text-2); }
+.cl-stopping-head b { color: var(--warn); }
 .clcard .stackbar { margin-top: 10px; }
 
 /* 0.5.1 formatting pass: sources as chips, facts as a grid, findings places as rows, settings rows. */

@@ -10,6 +10,19 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+### Added
+
+- **The end of ECDSA P-256 CA keys.** Windows stops trusting ECDSA P-256 root certificates from 23 February 2027.
+  Chrome, Microsoft Edge and Apple stop trusting any chain with an ECDSA P-256 CA key, intermediate or root, from
+  15 March 2027. A new finding, `CERT.CA-KEY-POLICY`, names the CA with that key, who stops trusting it, and the days
+  left: medium before the first date that applies, high from it. The site's own key is not covered. The Chrome
+  store's trust verdict changes on Chrome's date. In the client simulation, Chrome, Edge, Safari 26 and the Windows
+  clients each note the day they stop connecting, and fail from that day. CA certificates with a P-256 key found on
+  hosts, in files and in imports are flagged too: medium for a root in the Chrome store, low for any other CA, which
+  may be private. The dates come from the policy catalog, which now also lists Mozilla's post: Mozilla is evaluating
+  a move away from P-256 but has set no date, so no rule rests on it. Evaluations are now `eval/19`. See
+  [docs/methodology.md](docs/methodology.md).
+
 ### Security
 
 - **Sign-in under concurrent requests.** Sign-in attempts for one account are now decided one at a time, and the

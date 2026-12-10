@@ -678,7 +678,7 @@ func t1Firing(t *testing.T) []eval.Evaluation {
 		r.DH = d
 		out = append(out, evalAt(r, epoch, f.stores))
 	}
-	return out
+	return append(out, caKeyEvals(t)...)
 }
 
 // QA of real scans (badssl.com revoked): with no stapled response vouching for the certificate,

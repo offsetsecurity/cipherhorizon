@@ -20,6 +20,7 @@ type CertificateFacts struct {
 	NotAfter     time.Time
 	KeyAlgorithm string // RSA, ECDSA, Ed25519, ... as certinfo names it
 	KeyBits      int    // 0 when unknown
+	Curve        string // an ECDSA key's curve as certinfo names it (P-256, P-384); empty when unknown
 	SigName      string // the signature algorithm's name, e.g. SHA256-RSA
 	IsCA         bool
 	SelfSigned   bool
@@ -75,6 +76,10 @@ func EvaluateCertificate(f CertificateFacts, now time.Time) []Finding {
 		add("CERT.DISTRUSTED-KEY", "Certificate uses a distrusted CA key", sev, []Citation{citCAKeyCompromise, citRFC5280},
 			"Remove this certificate from every trust store and CA bundle that holds it, replace anything issued under it, and update the software on this machine so it blocks the key.",
 			detail)
+	}
+
+	if detail, sev, ok := caKeyRuleForCertificate(f, label, now); ok {
+		add("CERT.CA-KEY-POLICY", caKeyPolicyTitle, sev, caKeyCitations, caKeyPolicyRemedy, detail)
 	}
 
 	if !f.NotAfter.IsZero() {
@@ -136,5 +141,5 @@ func EvaluateCertificate(f CertificateFacts, now time.Time) []Finding {
 
 // CertificateRuleIDs lists the rule IDs EvaluateCertificate can produce.
 func CertificateRuleIDs() []string {
-	return []string{"CERT.DISTRUSTED-KEY", "CERT.EXPIRED", "CERT.EXPIRING", "CERT.NOT-YET-VALID", "CERT.WEAK-KEY", "CERT.WEAK-SIGNATURE", "CERT.PQ-OUTLIVES-DEPRECATION"}
+	return []string{"CERT.DISTRUSTED-KEY", "CERT.CA-KEY-POLICY", "CERT.EXPIRED", "CERT.EXPIRING", "CERT.NOT-YET-VALID", "CERT.WEAK-KEY", "CERT.WEAK-SIGNATURE", "CERT.PQ-OUTLIVES-DEPRECATION"}
 }

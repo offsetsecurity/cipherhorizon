@@ -163,6 +163,9 @@ func TestEveryCertificateFindingIsCited(t *testing.T) {
 	collect(f)
 	f.NotAfter = days(4)
 	collect(f)
+	// A CA with an ECDSA P-256 key (Chrome's rule).
+	collect(CertificateFacts{Subject: "CN=Some CA", NotBefore: days(-30), NotAfter: days(300), KeyAlgorithm: "ECDSA", KeyBits: 256, Curve: "P-256",
+		SigName: "ECDSA-SHA256", IsCA: true})
 	// A CA on the distrust list (eMudhra "EM OV TLS CA - G3C", by key).
 	collect(CertificateFacts{Subject: "CN=EM OV TLS CA - G3C", NotBefore: days(-30), NotAfter: days(300), KeyAlgorithm: "ECDSA", KeyBits: 384,
 		SigName: "ECDSA-SHA384", IsCA: true, SPKISHA256: "63ecefee431d49523bc1136c4e72d0206a477086caf606cd5cf025686c109cf8"})
@@ -192,6 +195,64 @@ func TestDistrustedKeyByFingerprint(t *testing.T) {
 	for _, fd := range EvaluateCertificate(f, certNow) {
 		if fd.ID == "CERT.DISTRUSTED-KEY" {
 			t.Errorf("an unlisted certificate matched: %+v", fd)
+		}
+	}
+}
+
+// The programs' rules on certificates found anywhere: a CA certificate with an ECDSA P-256 key.
+// Windows' rule covers roots only. A root the Chrome Root Store carries (Amazon Root CA 3, P-256) is
+// judged as the programs judge it; any other CA may be private, which the announcements do not cover,
+// so it is a low reminder. A P-384 CA and a P-256 leaf are quiet.
+func TestCAKeyPolicyOnACertificate(t *testing.T) {
+	windows := time.Date(2027, 2, 23, 0, 0, 0, 0, time.UTC)
+	enforced := time.Date(2027, 3, 15, 0, 0, 0, 0, time.UTC)
+	ca := CertificateFacts{Subject: "CN=Private Issuing CA", NotBefore: days(-30), NotAfter: days(3000), KeyAlgorithm: "ECDSA", KeyBits: 256, Curve: "P-256",
+		SigName: "ECDSA-SHA256", IsCA: true}
+	privRoot := ca
+	privRoot.Subject, privRoot.SelfSigned = "CN=Private Root", true
+	amazon3 := ca
+	amazon3.Subject, amazon3.SelfSigned = "CN=Amazon Root CA 3", true
+	amazon3.SHA256 = "18CE6CFE7BF14E60B2E347B8DFE868CB31D02EBB3ADA271569F50343B46DB3A4"
+	sizeOnly := ca
+	sizeOnly.Curve = "" // an older record: only the size, which is read as P-256
+	p384 := ca
+	p384.Curve, p384.KeyBits = "P-384", 384
+	leaf := ca
+	leaf.IsCA = false
+
+	const march = "Chrome, Microsoft Edge and Apple stop trusting any chain through it on 2027-03-15"
+	for _, c := range []struct {
+		name     string
+		f        CertificateFacts
+		at       time.Time
+		sev      Severity
+		text     string
+		noWindow bool // the Windows rule must not be named
+	}{
+		{"private CA before", ca, certNow, Low, march, true},
+		{"private CA before (caveat)", ca, certNow, Low, "The announcements do not cover private CAs", true},
+		{"private CA after", ca, enforced, Medium, "have not trusted any chain through it since 2027-03-15", true},
+		{"private root", privRoot, certNow, Low, "Windows stops trusting ECDSA P-256 roots on 2027-02-23", false},
+		{"size only", sizeOnly, certNow, Low, "ECDSA P-256 key", true},
+		{"Chrome root before", amazon3, certNow, Medium, "a root in the Chrome Root Store with an ECDSA P-256 key. Windows stops trusting ECDSA P-256 roots on 2027-02-23", false},
+		{"Chrome root, Windows date passed", amazon3, windows.Add(time.Hour), High, "Windows has not trusted ECDSA P-256 roots since 2027-02-23. " + march, false},
+		{"Chrome root after", amazon3, enforced.Add(time.Hour), High, "have not trusted any chain through it since 2027-03-15", false},
+		{"P-384 CA", p384, enforced, "", "", true},
+		{"P-256 leaf", leaf, enforced, "", "", true},
+	} {
+		var got *Finding
+		for _, fd := range EvaluateCertificate(c.f, c.at) {
+			if fd.ID == "CERT.CA-KEY-POLICY" {
+				got = &fd
+			}
+		}
+		switch {
+		case c.sev == "" && got != nil:
+			t.Errorf("%s: fired: %+v", c.name, got)
+		case c.sev != "" && (got == nil || got.Severity != c.sev || !strings.Contains(got.Detail, c.text)):
+			t.Errorf("%s: got %+v", c.name, got)
+		case got != nil && c.noWindow && strings.Contains(got.Detail, "Windows"):
+			t.Errorf("%s: names the Windows root rule: %s", c.name, got.Detail)
 		}
 	}
 }

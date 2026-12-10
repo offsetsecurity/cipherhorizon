@@ -20,8 +20,12 @@ import (
 
 // Version identifies the rule set that produced an Evaluation. Stored evaluations
 // keep the version they were made with, so history shows what was concluded then.
-const Version = "eval/18"
+const Version = "eval/19"
 
+// eval/19: CERT.CA-KEY-POLICY, the root programs' dated rules on a chain's CA keys (ECDSA P-256: Windows
+// roots from 2027-02-23; Chrome, Microsoft Edge and Apple from 2027-03-15), judged on the public path;
+// Chrome's is also applied by path validation to the Chrome store. The client simulation applies each
+// client's program, and CA certificates found on hosts and in imports are judged too.
 // eval/18: a check under a stage that ran but proved nothing (no certificate seen, no host key read) reads
 // not-checked, as do the SSH checks made on fetched host keys when an advertised host key was not read;
 // the SSH baseline is not judged met while an advertised RSA host key was not read.
@@ -235,6 +239,9 @@ func EvaluateWith(rep *tlsprobe.Report, in Input) Evaluation {
 	}
 	if in.Distrust == nil {
 		in.Distrust = refdata.Distrust()
+	}
+	if in.KeyRules == nil {
+		in.KeyRules = refdata.KeyRules()
 	}
 	c := newContext(rep, in.Now)
 	c.in = in

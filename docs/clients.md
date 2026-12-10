@@ -17,7 +17,10 @@ For each client, in order:
 1. **Version:** the highest the client offers that the server supports. None in common: *cannot connect*.
 2. **Certificate:** the server must present a certificate the client can verify: a key type its signature
    algorithms cover, an RSA key of at least its minimum, no SHA-1 signature if it refuses them. A server presenting
-   only an ML-DSA certificate fails every classical client.
+   only an ML-DSA certificate fails every classical client. A client whose root program has set a date for ECDSA
+   P-256 CA keys also checks it here (`CAKeyProgram`): Chrome 131+, Edge 131+ and Safari 26 refuse a chain with a
+   P-256 CA key from 2027-03-15, and Windows 11 and Windows 10 refuse a chain ending at a P-256 root from
+   2027-02-23. Before the date the row notes the day it stops connecting. See the methodology, eval/19.
 3. **Suite:** the first suite, in the deciding side's order, that both support and whose key exchange the client can
    complete (a common curve for ECDHE, a DH prime within its limit for DHE, a common group for TLS 1.3).
 4. **Group:** for TLS 1.3, the server's favourite among the client's offers when the server ranks groups, else the
@@ -78,7 +81,10 @@ update. `GET /api/v1/scans/{id}/evaluation` carries each client's outcome under 
 - TLS 1.2 signature-algorithm negotiation for the ServerKeyExchange signature is not simulated.
 - Session resumption, renegotiation and 0-RTT are not simulated.
 - Certificate trust is the client's own store and is not simulated: a client "connects" when the handshake would
-  complete; whether its root store trusts the chain is the Certificates section's question.
+  complete; whether its root store trusts the chain is the Certificates section's question. The one exception is a
+  root program's dated rule on CA keys (the ECDSA P-256 rules of Chrome, Edge, Apple and Windows), which decides
+  whether a whole class of sites loads at all. It is judged on the path a bundled store found; the Apple and
+  Microsoft stores are not bundled.
 
 ## Adding or updating a client
 

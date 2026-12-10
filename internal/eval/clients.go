@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/offsetsecurity/cipherhorizon/internal/pki"
 	"github.com/offsetsecurity/cipherhorizon/internal/tlsprobe"
 )
 
@@ -46,6 +47,11 @@ type ClientProfile struct {
 	RejectsSHA1 bool `json:"rejectsSha1"`
 	// NoSNI says the client sends no server_name: it gets the server's default certificate.
 	NoSNI bool `json:"noSni,omitempty"`
+	// CAKeyProgram names the root program whose dated rules on CA keys the client applies, as
+	// refdata.KeyRules names it ("Chrome", "Microsoft Edge", "Apple", "Windows"); empty
+	// for none (Mozilla has set no date; legacy systems get no trust updates). The simulation
+	// otherwise does not judge trust.
+	CAKeyProgram string `json:"caKeyProgram,omitempty"`
 }
 
 // ClientSim is the simulated outcome for one client.
@@ -68,6 +74,12 @@ type ClientSim struct {
 	// DefaultCertificate: the client sends no SNI and gets the server's default certificate,
 	// which may not be the one a named client gets.
 	DefaultCertificate bool `json:"defaultCertificate,omitempty"`
+	// TrustEnds is the day (YYYY-MM-DD) the client's root program stops trusting a chain this
+	// server gives named clients, by its dated rule on CA keys; TrustEndsAll says it covers every
+	// such chain, so the client stops connecting that day. Empty when no rule covers it. Note (or
+	// Why, once in force on every chain) says which CA and why.
+	TrustEnds    string `json:"trustEnds,omitempty"`
+	TrustEndsAll bool   `json:"trustEndsAll,omitempty"`
 	// Decided says who chose the suite: "server" or "client".
 	Decided string `json:"decided,omitempty"`
 	Note    string `json:"note,omitempty"`
@@ -180,10 +192,12 @@ var (
 // 2026-11-09. A row is a simulation of those defaults, never a capture of a particular device.
 var clientProfiles = []ClientProfile{
 	{ID: "chrome-131", Name: "Chrome 131+", Family: "browser", Released: "2024-11", Source: "Chromium (BoringSSL defaults; X25519MLKEM768 shipped in 131)",
-		Versions: []string{v13, v12}, Suites13: modern13, Suites12: chromeSuites12, Groups: []string{gX25519MLKEM, gX25519, gP256, gP384}, KeyShares: 2,
+		CAKeyProgram: "Chrome",
+		Versions:     []string{v13, v12}, Suites13: modern13, Suites12: chromeSuites12, Groups: []string{gX25519MLKEM, gX25519, gP256, gP384}, KeyShares: 2,
 		SigAlgs: sigNoEd, MinRSABits: 1024, RejectsSHA1: true},
 	{ID: "edge-131", Name: "Edge 131+", Family: "browser", Released: "2024-11", Source: "Chromium-based: the Chrome 131 defaults",
-		Versions: []string{v13, v12}, Suites13: modern13, Suites12: chromeSuites12, Groups: []string{gX25519MLKEM, gX25519, gP256, gP384}, KeyShares: 2,
+		CAKeyProgram: "Microsoft Edge",
+		Versions:     []string{v13, v12}, Suites13: modern13, Suites12: chromeSuites12, Groups: []string{gX25519MLKEM, gX25519, gP256, gP384}, KeyShares: 2,
 		SigAlgs: sigNoEd, MinRSABits: 1024, RejectsSHA1: true},
 	{ID: "firefox-132", Name: "Firefox 132+", Family: "browser", Released: "2024-10", Source: "Mozilla NSS defaults; X25519MLKEM768 enabled in 132",
 		Versions: []string{v13, v12}, Suites13: modern13,
@@ -193,7 +207,7 @@ var clientProfiles = []ClientProfile{
 		Versions: []string{v13, v12}, Suites13: modern13,
 		Suites12: []string{eeGCM256, eeGCM128, eeCHACHA, erGCM256, erGCM128, erCHACHA, eeCBC256s, eeCBC128s, eeCBC256, eeCBC128, erCBC256s, erCBC128s, erCBC256, erCBC128, rsaGCM256, rsaGCM128, rsaCBC256s, rsaCBC128s, rsaCBC256, rsaCBC128},
 		Groups:   []string{gX25519MLKEM, gX25519, gP256, gP384, gP521}, KeyShares: 2, SigAlgs: sigNoEd, MinRSABits: 2048, RejectsSHA1: true,
-		Note: "Apple requires RSA keys of at least 2048 bits and SHA-2 signatures for trusted certificates."},
+		Note: "Apple requires RSA keys of at least 2048 bits and SHA-2 signatures for trusted certificates.", CAKeyProgram: "Apple"},
 	{ID: "safari-17", Name: "Safari 17 / iOS 17", Family: "browser", Released: "2023-09", Source: "Apple Network framework defaults (no post-quantum group)",
 		Versions: []string{v13, v12}, Suites13: modern13,
 		Suites12: []string{eeGCM256, eeGCM128, eeCHACHA, erGCM256, erGCM128, erCHACHA, eeCBC256s, eeCBC128s, eeCBC256, eeCBC128, erCBC256s, erCBC128s, erCBC256, erCBC128, rsaGCM256, rsaGCM128, rsaCBC256s, rsaCBC128s, rsaCBC256, rsaCBC128},
@@ -254,11 +268,11 @@ var clientProfiles = []ClientProfile{
 	{ID: "schannel-win11", Name: "Windows 11 / Server 2022 (Schannel)", Family: "runtime", Released: "2021-10", Source: "Schannel defaults: TLS 1.3 on by default from Windows 11 and Server 2022 (.NET, PowerShell, IIS clients)",
 		Versions: []string{v13, v12}, Suites13: []string{s13AES256, s13AES128, s13CHACHA},
 		Suites12: []string{eeGCM256, eeGCM128, erGCM256, erGCM128, eeCBC256s, eeCBC128s, erCBC256s, erCBC128s, eeCBC256, eeCBC128, erCBC256, erCBC128, rsaGCM256, rsaGCM128, rsaCBC256s, rsaCBC128s, rsaCBC256, rsaCBC128},
-		Groups:   []string{gX25519, gP256, gP384}, KeyShares: 1, SigAlgs: sigNoEd, MinRSABits: 1024, RejectsSHA1: true},
+		Groups:   []string{gX25519, gP256, gP384}, KeyShares: 1, SigAlgs: sigNoEd, MinRSABits: 1024, RejectsSHA1: true, CAKeyProgram: "Windows"},
 	{ID: "schannel-win10", Name: "Windows 10 (Schannel)", Family: "runtime", Released: "2015-07", Source: "Schannel defaults on Windows 10: TLS 1.2 at most; x25519 from version 1903",
 		Versions: []string{v12, v11, v10},
 		Suites12: []string{eeGCM256, eeGCM128, erGCM256, erGCM128, eeCBC256s, eeCBC128s, erCBC256s, erCBC128s, eeCBC256, eeCBC128, erCBC256, erCBC128, rsaGCM256, rsaGCM128, rsaCBC256s, rsaCBC128s, rsaCBC256, rsaCBC128, rsa3DES},
-		Groups:   []string{gX25519, gP256, gP384}, SigAlgs: sigNoEd, MinRSABits: 1024},
+		Groups:   []string{gX25519, gP256, gP384}, SigAlgs: sigNoEd, MinRSABits: 1024, CAKeyProgram: "Windows"},
 	{ID: "ie11-win7", Name: "IE 11 on Windows 7", Family: "legacy", Released: "2013-10", Source: "Schannel on Windows 7 with IE 11: TLS 1.2 enabled by the browser; no AES-GCM with ECDHE_RSA",
 		Versions: []string{v12, v11, v10},
 		Suites12: []string{eeGCM256, eeGCM128, eeCBC256s, eeCBC128s, erCBC256s, erCBC128s, eeCBC256, eeCBC128, erCBC256, erCBC128, rsaCBC256s, rsaCBC128s, rsaCBC256, rsaCBC128, rsa3DES, rsaRC4},
@@ -370,6 +384,14 @@ func simulateClient(c *ctx, p ClientProfile, kinds certKinds) ClientSim {
 		sim.Why = why
 		return sim
 	}
+	// 2b. A root-program rule on the chain's CA keys (Chrome's ECDSA P-256 rule).
+	ko := c.caKeyRuleFor(p)
+	keyNote := ko.note
+	sim.TrustEnds, sim.TrustEndsAll = ko.ends, ko.all
+	if ko.why != "" {
+		sim.Why = ko.why
+		return sim
+	}
 	// 3. The suite, in the order of whoever decides.
 	accepted := c.byVersion[version]
 	if len(accepted) == 0 {
@@ -447,7 +469,72 @@ func simulateClient(c *ctx, p ClientProfile, kinds certKinds) ClientSim {
 	if sim.DefaultCertificate {
 		sim.Note = "sends no server name: gets the default certificate, " + c.rep.NoSNI
 	}
+	if keyNote != "" {
+		if sim.Note != "" {
+			sim.Note += "; "
+		}
+		sim.Note += keyNote
+	}
 	return sim
+}
+
+// keyOutcome is what a client's root program's CA-key rule does to it on this server.
+type keyOutcome struct {
+	why, note string // why: the client refuses the site now; note: it may, or will
+	ends      string // the rule's date, YYYY-MM-DD
+	all       bool   // the rule covers every chain the server gives named clients
+}
+
+// caKeyRuleFor applies the client's root program's rules on CA keys (CAKeyProgram) to the chains a
+// named client can get. why is set when a rule is in force on every such chain (the client refuses
+// the site); note when it covers some of them, or will cover them on a date to come.
+func (c *ctx) caKeyRuleFor(p ClientProfile) keyOutcome {
+	if p.CAKeyProgram == "" {
+		return keyOutcome{}
+	}
+	served, inForce, future := 0, 0, 0
+	var hit *pki.KeyRuleHit
+	for _, ch := range c.chains {
+		if ch.served == nil || ch.cr.NoSNI {
+			continue
+		}
+		served++
+		for i := range ch.keyHits {
+			h := &ch.keyHits[i]
+			if h.Program != p.CAKeyProgram {
+				continue
+			}
+			if hit == nil {
+				hit = h
+			}
+			if h.InForce {
+				inForce++
+			} else {
+				future++
+			}
+			break
+		}
+	}
+	if hit == nil {
+		return keyOutcome{}
+	}
+	o := keyOutcome{ends: fmtDate(hit.From), all: inForce+future == served}
+	key := fmt.Sprintf("the CA %q has an ECDSA %s key", hit.Name, hit.Curve)
+	rule := fmt.Sprintf("chains with an ECDSA %s CA key", hit.Curve)
+	if hit.RootOnly {
+		key, rule = fmt.Sprintf("the chain ends at the ECDSA %s root %q", hit.Curve, hit.Name), fmt.Sprintf("ECDSA %s roots", hit.Curve)
+	}
+	switch {
+	case inForce == served:
+		o.why = fmt.Sprintf("%s has not trusted %s since %s, and %s", p.CAKeyProgram, rule, o.ends, key)
+	case inForce > 0:
+		o.note = fmt.Sprintf("fails when the server gives it the chain in which %s: %s no longer trusts it", key, p.CAKeyProgram)
+	case future == served:
+		o.note = fmt.Sprintf("stops connecting on %s: %s stops trusting %s, and %s", o.ends, p.CAKeyProgram, rule, key)
+	default:
+		o.note = fmt.Sprintf("from %s fails when the server gives it the chain in which %s", o.ends, key)
+	}
+	return o
 }
 
 func supportedList(c *ctx) []string {

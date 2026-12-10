@@ -40,6 +40,10 @@ type Input struct {
 	// list (refdata.Distrust). A listed key is reported on the path it sits on, never used
 	// to stop evaluating it.
 	Distrust *pki.Distrust
+	// KeyRules are the root programs' dated rules on a chain's CA keys (Chrome, Microsoft Edge,
+	// Apple, Windows); nil means the bundled ones (refdata.KeyRules), an empty non-nil slice none.
+	// They are judged on the path a bundled store found (CERT.CA-KEY-POLICY, client simulation).
+	KeyRules []pki.KeyRule
 }
 
 // ChainView is the evaluation's reading of one served chain: how it was
@@ -149,6 +153,8 @@ type chain struct {
 	expired   bool     // every validation failed only on time
 	missing   bool
 	ocsp      *pki.SingleResponse
+	// keyHits are the root programs' CA-key rules that cover the chain's public path (keyPath).
+	keyHits []pki.KeyRuleHit
 }
 
 var crlReasons = map[int]string{0: "unspecified", 1: "keyCompromise", 2: "cACompromise", 3: "affiliationChanged",
@@ -261,6 +267,9 @@ func (c *ctx) analyseChains() {
 		}
 		if cr.Trusted || cr.TrustError != "" {
 			ch.view.OS = &pki.StoreResult{Store: "this machine", Trusted: cr.Trusted, Error: cr.TrustError}
+		}
+		if p := c.keyPath(ch); p != nil {
+			ch.keyHits = pki.KeyRuleHits(p, c.in.KeyRules, c.now)
 		}
 
 		// Names (RFC 9525): the SANs, never the CN.

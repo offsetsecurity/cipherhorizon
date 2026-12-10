@@ -102,6 +102,55 @@ chain. For internal endpoints, add the private CA to the system's CA bundle (or 
 result is re-evaluated at once and reads "trusted by your CA bundle". Private chains are exempt from the public
 lifetime limit and the CT requirement. The readiness level is unaffected by trust.
 
+### Rule added in eval/19: CA keys browsers and operating systems stop trusting
+
+In the first week of December 2026 the root programs set dates for **ECDSA P-256** CA keys. The server's own key is
+covered by none of them.
+
+| Program | What it stops trusting | From | Source |
+|---|---|---|---|
+| Windows (Microsoft Trusted Root Program) | ECDSA P-256 **root** certificates | 2027-02-23 | Trusted Root Program announcement, 2026-12-04 |
+| Chrome | any chain with an ECDSA P-256 CA key, intermediate or root; full-page warning | 2027-03-15 | Chrome Security Team, 2026-12-03 |
+| Microsoft Edge and WebView2 | any chain with an ECDSA P-256 CA key, root included; full-page warning | 2027-03-15 | Edge blog, 2026-12-04 |
+| Apple platforms | every CA certificate in the Apple Root Program with an ECDSA P-256 key, for every trust purpose | 2027-03-15 | Apple Root Program Policy 2.1, section 1.7.1 (effective 2026-12-10) |
+
+Each is a dated milestone in the policy catalog (`internal/policy/catalog.json`), and `refdata.KeyRules` turns them
+into rules on the CA keys of a path. Apple's policy also stops CAs signing subordinate CA certificates with a P-256
+key now, and subscriber certificates with one from 2027-01-15. Those are kept in the catalog
+(`apple.p256-subscriber-signing`), but no rule is built on them: the block on 2027-03-15 covers the same certificates.
+**Mozilla** has said it is evaluating a move away from P-256 in the Web PKI, with no date. It is in the catalog as a
+document with no milestone, so no rule rests on it. Let's Encrypt (its CA keys are P-384 already), Google Trust
+Services and ZeroSSL have changed what they issue; those are CA decisions, not trust rules.
+
+| Rule | Severity | Fires when | Source |
+|---|---|---|---|
+| `CERT.CA-KEY-POLICY` | medium before the first date that applies, high from it | the public path of a served chain has an ECDSA P-256 CA key (or, for Windows, root); also raised on CA certificates with a P-256 key found on hosts, in files and in imports | the four announcements above |
+
+- **Judged on the public path.** The rules are applied to the path a bundled store found for the chain: the Chrome
+  store's, else the Mozilla store's. The Apple and Microsoft root stores are not bundled, so their rules are judged
+  on that same path. Major CAs' roots are in all four programs, but a chain that ends at a root only one program
+  carries can differ. A chain no bundled store trusts (a private CA) is not judged: the programs do not reach it.
+- **The Chrome store applies Chrome's rule during validation.** When more than one path reaches a Chrome root (a
+  cross-signed CA), a path with no P-256 CA key is preferred, as a browser building paths would. Before the date the
+  path is still trusted and the store result says it will not be (`keyRule`). From the date the Chrome store does
+  not trust it and says why, so `CERT.PARTIAL-TRUST` fires beside this finding (Mozilla still trusts it).
+- **The detail names the CA** with the key, whether it is an intermediate or the root, who stops trusting it and
+  how many days are left, earliest date first. From a date that has passed, the finding is marked as one that makes
+  clients fail to connect. When the server also serves a chain no rule covers (often an RSA chain beside the ECDSA
+  one), the detail says so: clients that offer ECDSA are usually given the affected one.
+- **Client simulation.** Each client applies its own program: Chrome 131+ (Chrome), Edge 131+ (Edge), Safari 26 /
+  iOS 26 (Apple), and Windows 11 and Windows 10 Schannel (Windows, roots only). Before the date the row notes the
+  day it stops connecting; from the date it fails with the reason. Firefox (no date), Android, Java, OpenSSL, Go and
+  legacy systems that get no trust updates are unchanged.
+- **Certificates found elsewhere** (hosts, files, imports) are judged without a path: a CA certificate with an ECDSA
+  P-256 key raises the finding, and a root (self-signed) also gets the Windows date. A root the Chrome store carries
+  is medium before the date and high from it. Any other CA may be private, which the announcements do not cover, so
+  it is low before the date and medium from it, and the detail says so. A record with only the key size reads 256-bit
+  ECDSA as P-256.
+- **What the announcements leave open** is not guessed. None names a cut-off by issuance date, so every rule applies
+  to every chain from its date. Chrome and Edge name no versions or enterprise exceptions. Microsoft names no roots
+  and no mechanism for Windows, and says nothing of intermediates there. Re-read the announcements before February.
+
 ### Rules added in eval/17: weak keys, session resumption and early data
 
 **Weak keys.** The scan tests the public key of every certificate the server sends (the first 16 of a chain, as

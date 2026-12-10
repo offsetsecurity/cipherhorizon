@@ -38,17 +38,21 @@ const (
 	EffectRecommended = "recommended"
 )
 
-// Milestone relations to their date: "after" the end of the day, or "by" the end of the day.
+// Milestone relations to their date: "after" the end of the day, "by" the end of the day, or "from"
+// the start of the day (a rule that takes effect on that date, as a root program's does).
 const (
 	RelationAfter = "after"
 	RelationBy    = "by"
+	RelationFrom  = "from"
 )
 
 // Scopes say whom a milestone binds.
 const (
-	ScopeGeneral       = "general"
-	ScopeUSFederal     = "us-federal"
-	ScopeUSFederalHVA  = "us-federal-hva"
+	ScopeGeneral      = "general"
+	ScopeUSFederal    = "us-federal"
+	ScopeUSFederalHVA = "us-federal-hva"
+	// ScopeWebPKI binds publicly trusted TLS certificates: what a browser root program decides.
+	ScopeWebPKI        = "web-pki"
 	maxText            = 600
 	maxProvenance      = 300
 	maxCatalogEntities = 500
@@ -114,6 +118,15 @@ func (m Milestone) Day() time.Time {
 // 2030" means after the cut-off of 31 December 2030; "required by 2 January 2030" means by its cut-off.
 func (m Milestone) Cutoff() time.Time {
 	return m.Day().Add(24*time.Hour - time.Second)
+}
+
+// Start is the first instant the milestone is in force: the start of its day for "from", the second
+// after the cut-off for "after" and "by".
+func (m Milestone) Start() time.Time {
+	if m.Relation == RelationFrom {
+		return m.Day()
+	}
+	return m.Cutoff().Add(time.Second)
 }
 
 var (
@@ -184,8 +197,8 @@ var (
 	familyRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,23}$`)
 	statuses  = map[string]bool{StatusFinal: true, StatusDraft: true, StatusWithdrawn: true, StatusSuperseded: true}
 	effects   = map[string]bool{EffectDeprecated: true, EffectDisallowed: true, EffectRequired: true, EffectRecommended: true}
-	relations = map[string]bool{RelationAfter: true, RelationBy: true}
-	scopes    = map[string]bool{ScopeGeneral: true, ScopeUSFederal: true, ScopeUSFederalHVA: true}
+	relations = map[string]bool{RelationAfter: true, RelationBy: true, RelationFrom: true}
+	scopes    = map[string]bool{ScopeGeneral: true, ScopeUSFederal: true, ScopeUSFederalHVA: true, ScopeWebPKI: true}
 )
 
 // Validate checks every rule ADR-0022 names and returns all the problems it finds.
@@ -265,13 +278,13 @@ func (c *Catalog) Validate() error {
 			bad("%s: effect %q is not one of deprecated, disallowed, required, recommended", where, m.Effect)
 		}
 		if !relations[m.Relation] {
-			bad("%s: relation %q is not after or by", where, m.Relation)
+			bad("%s: relation %q is not after, by or from", where, m.Relation)
 		}
 		if _, err := time.Parse(time.DateOnly, m.Date); err != nil {
 			bad("%s: date %q is not YYYY-MM-DD", where, m.Date)
 		}
 		if !scopes[m.Scope] {
-			bad("%s: scope %q is not one of general, us-federal, us-federal-hva", where, m.Scope)
+			bad("%s: scope %q is not one of general, us-federal, us-federal-hva, web-pki", where, m.Scope)
 		}
 		if m.StrengthBits < 0 || m.StrengthBits > 512 {
 			bad("%s: strengthBits out of range", where)
