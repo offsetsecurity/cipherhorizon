@@ -88,6 +88,12 @@ export function fmtDay(iso) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
+// fmtCalDay shows a calendar day (2027-03-15, or the start of that day in UTC, as a rule's date is
+// given) as the same day in every time zone: west of UTC, fmtDay would show the day before.
+export function fmtCalDay(iso) {
+  return iso ? fmtDay(`${String(iso).slice(0, 10)}T12:00:00`) : '';
+}
+
 export function daysUntil(iso) {
   if (!iso) return null;
   return Math.floor((new Date(iso).getTime() - Date.now()) / 86400000);

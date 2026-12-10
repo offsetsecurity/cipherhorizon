@@ -39,12 +39,18 @@ type CAOpts struct {
 	NotBefore, NotAfter time.Time // default Epoch-1y .. Epoch+10y
 	PermittedDNS        []string
 	EKU                 []x509.ExtKeyUsage
-	CRL                 []string // CRL distribution points the CA certificate names
+	CRL                 []string       // CRL distribution points the CA certificate names
+	Curve               elliptic.Curve // the CA's key curve; default P-256
 }
 
-func newKey(t testing.TB) *ecdsa.PrivateKey {
+func newKey(t testing.TB) *ecdsa.PrivateKey { return newKeyOn(t, nil) }
+
+func newKeyOn(t testing.TB, curve elliptic.Curve) *ecdsa.PrivateKey {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if curve == nil {
+		curve = elliptic.P256()
+	}
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +88,7 @@ func caTemplate(name string, o CAOpts) *x509.Certificate {
 // NewRoot makes a self-signed root.
 func NewRoot(t testing.TB, name string, o CAOpts) *CA {
 	t.Helper()
-	k := newKey(t)
+	k := newKeyOn(t, o.Curve)
 	tmpl := caTemplate(name, o)
 	return &CA{Cert: create(t, tmpl, tmpl, &k.PublicKey, k), Key: k}
 }
@@ -90,7 +96,7 @@ func NewRoot(t testing.TB, name string, o CAOpts) *CA {
 // Intermediate issues a subordinate CA.
 func (ca *CA) Intermediate(t testing.TB, name string, o CAOpts) *CA {
 	t.Helper()
-	k := newKey(t)
+	k := newKeyOn(t, o.Curve)
 	return &CA{Cert: create(t, caTemplate(name, o), ca.Cert, &k.PublicKey, ca.Key), Key: k}
 }
 

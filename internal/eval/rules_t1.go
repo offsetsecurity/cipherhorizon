@@ -348,6 +348,8 @@ var t1Rules = []rule{
 		remediation: "Replace the certificate with one from a CA whose key is intact. Remove the listed CA certificates from every trust store and CA bundle you manage, and update clients (browsers, operating-system trust stores, language runtimes, appliances) so they block the key. " +
 			"Anyone can issue certificates under a key whose private half is public, so a client that still accepts it can be intercepted.",
 		check: distrustedKeyHits},
+	chainRule("CERT.CA-KEY-POLICY", caKeyPolicyTitle, "certificate", Medium,
+		caKeyCitations, caKeyPolicyRemedy, caKeyPolicyHit),
 	chainRule("CERT.WEAK-EXPONENT", "RSA public exponent is smaller than 65537", "certificate", Low,
 		[]Citation{citCABF},
 		"Reissue with a new key whose public exponent is 65537.",

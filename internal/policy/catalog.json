@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.18",
+  "version": "2026.12.10",
   "about": "Standards documents and the dated milestones CipherHorizon acts on. A requirement or deadline enters only with its document, the document's status and date, its address and where it was transcribed from. A draft may be listed; nothing that deprecates, disallows or requires rests on one.",
   "documents": [
     {
@@ -158,6 +158,66 @@
       "url": "https://cyclonedx.org/docs/1.7/json/",
       "families": [],
       "provenance": "CBOM output and import (PRD-003)"
+    },
+    {
+      "id": "chrome-p256-ca-keys",
+      "publisher": "Google Chrome",
+      "identifier": "Chrome Security Team announcement of 2026-12-03",
+      "title": "Keeping HTTPS connections safe in Chrome (ECDSA P-256 CA keys)",
+      "status": "final",
+      "published": "2026-12-03",
+      "url": "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+      "families": ["ECDSA"],
+      "notes": "Chrome says it intends to stop trusting certificates that chain to a CA key using ECDSA P-256 from 15 March 2027, with a full-page warning. The post names no Chrome versions, platforms, issuance-date cut-off or exceptions, and links no list of affected CAs. Re-read it before that date.",
+      "provenance": "Read from the announcement 2026-12-10; also reported by The Hacker News 2026-12-05"
+    },
+    {
+      "id": "microsoft-edge-p256-ca-keys",
+      "publisher": "Microsoft Edge",
+      "identifier": "Microsoft Edge blog of 2026-12-04",
+      "title": "Post-quantum certificate changes coming to Microsoft Edge",
+      "status": "final",
+      "published": "2026-12-04",
+      "url": "https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/",
+      "families": ["ECDSA"],
+      "notes": "By 15 March 2027 Edge, and apps built on WebView2, stop trusting a site certificate that chains to a CA with an ECDSA P-256 key, root included, with a full-page warning. No Edge version or enterprise exception is named.",
+      "provenance": "Read from the post 2026-12-10"
+    },
+    {
+      "id": "microsoft-trp-p256-roots",
+      "publisher": "Microsoft Trusted Root Program",
+      "identifier": "Trusted Root Program announcement of 2026-12-04",
+      "title": "Microsoft to Remove Trust in ECDSA P-256 Root Certificates",
+      "status": "final",
+      "published": "2026-12-04",
+      "url": "https://github.com/TrustedRootProgram/Program-Requirements/blob/main/Announcements.md",
+      "families": ["ECDSA"],
+      "notes": "Removes trust in ECDSA P-256 root certificates: Windows on 23 February 2027, Edge on 15 March 2027; other Microsoft products to follow. Names no roots and no mechanism, and says nothing of intermediates for Windows.",
+      "provenance": "Read from the announcement 2026-12-10"
+    },
+    {
+      "id": "apple-root-program-2-1",
+      "publisher": "Apple",
+      "identifier": "Apple Root Program Policy version 2.1, section 1.7.1",
+      "title": "Apple Root Program Policy: ECDSA P-256 Keys in CA Certificates",
+      "status": "final",
+      "published": "2026-12-10",
+      "url": "https://github.com/apple/apple-root-program/blob/main/policy.md",
+      "families": ["ECDSA"],
+      "notes": "Effective 2026-12-10, CAs must not sign subordinate CA certificates with an ECDSA P-256 key. From 2027-01-15 they must not sign subscriber certificates or precertificates with one. On 2027-03-15 Apple blocks every CA certificate in its program with an ECDSA P-256 key, whatever the subscriber's key.",
+      "provenance": "Read from policy.md 2026-12-10 (commit of 2026-12-09); apple.com points to this file as authoritative"
+    },
+    {
+      "id": "mozilla-pq-transition",
+      "publisher": "Mozilla",
+      "identifier": "Mozilla blog of 2026-12-03",
+      "title": "Mozilla's post-quantum transition",
+      "status": "final",
+      "published": "2026-12-03",
+      "url": "https://blog.mozilla.org/en/mozilla/post-quantum-transition/",
+      "families": ["ECDSA", "ML-KEM", "ML-DSA"],
+      "notes": "Mozilla is evaluating interim steps to move the Web PKI away from P-256 and will coordinate with the affected CAs before sharing a plan. No date, so no rule rests on it. Firefox will prefer P-384 key exchange where hybrid post-quantum is not available.",
+      "provenance": "Read from the post 2026-12-10"
     }
   ],
   "milestones": [
@@ -257,6 +317,66 @@
       "families": ["ML-DSA", "SLH-DSA"],
       "scope": "us-federal-hva",
       "provenance": "CRYPTO-REVIEW-005 §2 (internal); NIST news release of 2026-10-27"
+    },
+    {
+      "id": "chrome.p256-ca-keys-distrusted",
+      "document": "chrome-p256-ca-keys",
+      "clause": "",
+      "text": "From 15 March 2027 Chrome stops trusting certificates whose chain has a CA key (intermediate or root) using ECDSA P-256, and shows a full-page warning. The server's own key is not covered.",
+      "effect": "disallowed",
+      "relation": "from",
+      "date": "2027-03-15",
+      "families": ["ECDSA"],
+      "scope": "web-pki",
+      "provenance": "Read from the announcement 2026-12-10: 'chain to a P-256 CA'; any certificate in the chain"
+    },
+    {
+      "id": "edge.p256-ca-keys-distrusted",
+      "document": "microsoft-edge-p256-ca-keys",
+      "clause": "",
+      "text": "By 15 March 2027 Microsoft Edge and WebView2 stop trusting certificates that chain to a CA with an ECDSA P-256 key, root included, and show a full-page warning. The server's own key is not covered.",
+      "effect": "disallowed",
+      "relation": "from",
+      "date": "2027-03-15",
+      "families": ["ECDSA"],
+      "scope": "web-pki",
+      "provenance": "Read from the Edge post 2026-12-10; the Trusted Root Program announcement gives the same Edge date"
+    },
+    {
+      "id": "windows.p256-roots-removed",
+      "document": "microsoft-trp-p256-roots",
+      "clause": "",
+      "text": "From 23 February 2027 Windows removes trust in ECDSA P-256 root certificates of the Microsoft Trusted Root Program.",
+      "effect": "disallowed",
+      "relation": "from",
+      "date": "2027-02-23",
+      "families": ["ECDSA"],
+      "scope": "web-pki",
+      "provenance": "Read from the Trusted Root Program announcement 2026-12-10; roots only, as it states"
+    },
+    {
+      "id": "apple.p256-subscriber-signing",
+      "document": "apple-root-program-2-1",
+      "clause": "1.7.1",
+      "text": "From 15 January 2027 a CA in the Apple Root Program must not use an ECDSA P-256 key to sign a subscriber certificate or a precertificate.",
+      "effect": "disallowed",
+      "relation": "from",
+      "date": "2027-01-15",
+      "families": ["ECDSA"],
+      "scope": "web-pki",
+      "provenance": "Read from policy.md version 2.1, 2026-12-10"
+    },
+    {
+      "id": "apple.p256-ca-keys-blocked",
+      "document": "apple-root-program-2-1",
+      "clause": "1.7.1",
+      "text": "On 15 March 2027 Apple blocks every CA certificate in the Apple Root Program that has an ECDSA P-256 key, for every trust purpose, whatever the key in the subscriber certificate.",
+      "effect": "disallowed",
+      "relation": "from",
+      "date": "2027-03-15",
+      "families": ["ECDSA"],
+      "scope": "web-pki",
+      "provenance": "Read from policy.md version 2.1, 2026-12-10"
     }
   ],
   "profiles": [

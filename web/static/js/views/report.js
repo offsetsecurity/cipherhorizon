@@ -3,13 +3,24 @@
 // (every check run, found or not, with evidence); CBOM (the endpoint's CycloneDX CBOM).
 // Everything the target or its certificates supplied reaches the page through the
 // textContent-only DOM builder.
-import { h, svg, clear, fmtDate, fmtDay, daysUntil } from '../dom.js';
+import { h, svg, clear, fmtDate, fmtDay, fmtCalDay, daysUntil } from '../dom.js';
 import { levelClass, levelName } from '../charts.js';
 import { badge, sevBadge, evidenceBadge, citations, bandTone, bandWord, button } from '../ui.js';
 import { tlsConfiguration, weakestAlgorithm, certHref, crlSummary, oldStoresChip } from './tls-config.js';
 import { bitsBar, gauge, levelStepper, lifetimeBar, stackBar, statusTile } from '../viz.js';
 import { standardsCard } from './standards.js';
 import { clientsCard } from './clients.js';
+
+// trustChip is one store's verdict on the certificate tile. A store whose dated rule on CA keys
+// (Chrome's ECDSA P-256 rule) covers the chain says until when it trusts it.
+function trustChip(t) {
+  const k = t.keyRule;
+  if (t.trusted && k && !k.inForce) {
+    return h('span', { class: 'tchip tchip-warn', title: `${t.store} stops trusting this chain on ${fmtCalDay(k.from)}: the CA "${k.name}" has an ECDSA ${k.curve} key` },
+      `${t.store} ✓ until ${fmtCalDay(k.from)}`);
+  }
+  return h('span', { class: `tchip ${t.trusted ? 'tchip-good' : 'tchip-bad'}`, title: t.trusted ? '' : (t.distrust || t.error || '') }, `${t.store} ${t.trusted ? '✓' : '✕'}`);
+}
 
 export const SECTIONS = [
   ['certificates', 'Certificates & trust', 'Who issued the certificate, who trusts it, and how long it lasts.'],
@@ -514,7 +525,7 @@ function summaryStrip(ctx, sections) {
     ctone = left === null ? 'lvu' : left < 0 ? 'lv0' : left <= 30 ? 'lv1' : 'lv3';
     certBar = lifetimeBar(leaf.notBefore, leaf.notAfter);
     const stores = pki ? [...(pki.trust || []), pki.private].filter(Boolean) : [];
-    chips = stores.length ? h('div', { class: 'trust-chips' }, stores.map((t) => h('span', { class: `tchip ${t.trusted ? 'tchip-good' : 'tchip-bad'}` }, `${t.store} ${t.trusted ? '✓' : '✕'}`)), oldStoresChip(ctx.ev))
+    chips = stores.length ? h('div', { class: 'trust-chips' }, stores.map(trustChip), oldStoresChip(ctx.ev))
       : h('div', { class: 'sumtile-sub' }, 'trust not analysed by this scan version');
   }
   // A server that holds a post-quantum key beside the classical certificate a default client gets:

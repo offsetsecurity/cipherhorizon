@@ -1,7 +1,7 @@
 // Clients (PRD-018): what each named client would negotiate with this server, simulated from
 // the scan. The page answers, in order: who connects and who does not (and why); what each gets
 // (version, suite, group, forward secrecy, post-quantum); then the profiles' provenance.
-import { h, toCSV } from '../dom.js';
+import { h, toCSV, fmtCalDay } from '../dom.js';
 import { api } from '../api.js';
 import { button } from '../ui.js';
 import { stackBar } from '../viz.js';
@@ -33,7 +33,25 @@ function outcomeBar(sims) {
 
 const shortSuite = (s) => (s || '').replace(/^TLS_/, '').replace(/_WITH_/, ' ').replace(/_/g, '-');
 
-function row(c) {
+// A root program's dated rule on CA keys (Chrome, Edge, Apple, Windows) that will stop, or may
+// stop, a client that connects today. at is the evaluation time: the words are the evaluation's.
+// "will": the rule covers every chain the server gives named clients; "may": only some of them, and
+// which one the client gets is the server's choice.
+function trustEnding(c, at) {
+  if (!c.connects || !c.trustEnds) return null;
+  const later = c.trustEnds > (at || '').slice(0, 10);
+  return { day: c.trustEnds, later, will: later && c.trustEndsAll };
+}
+
+function trustBadge(c, at) {
+  const t = trustEnding(c, at);
+  if (!t) return null;
+  const day = fmtCalDay(t.day);
+  const text = t.will ? `stops connecting ${day}` : t.later ? `may fail from ${day}` : `may fail since ${day}`;
+  return h('span', { class: 'badge b-warn', title: c.note }, '⚠ ', text);
+}
+
+function row(c, at) {
   if (!c.connects) {
     return h('tr', { class: 'cl-row cl-fail' },
       h('td', { class: 'cl-name' }, h('b', null, c.name), h('div', { class: 'sub' }, c.released)),
@@ -48,8 +66,25 @@ function row(c) {
     h('td', { class: 'cl-flags' },
       h('span', { class: `badge ${c.forwardSecrecy ? 'b-good' : 'b-warn'}` }, c.forwardSecrecy ? 'forward secrecy' : 'no forward secrecy'),
       c.pq ? h('span', { class: 'badge b-good' }, 'post-quantum') : null,
-      c.defaultCertificate ? h('span', { class: 'badge b-warn', title: c.note }, 'default certificate') : null));
+      c.defaultCertificate ? h('span', { class: 'badge b-warn', title: c.note }, 'default certificate') : null,
+      trustBadge(c, at)));
 }
+
+// The clients that connect today and will (or may) stop on a date to come, grouped by date and
+// certainty, earliest first: [{ day, will, list }].
+function stopping(sims, at) {
+  const groups = [];
+  for (const c of sims) {
+    const t = trustEnding(c, at);
+    if (!t || !t.later) continue;
+    let g = groups.find((x) => x.day === t.day && x.will === t.will);
+    if (!g) groups.push(g = { day: t.day, will: t.will, list: [] });
+    g.list.push(c);
+  }
+  return groups.sort((a, b) => a.day.localeCompare(b.day) || Number(b.will) - Number(a.will));
+}
+
+const stoppingLine = (g) => `${plural(g.list.length, 'client')} ${g.will ? (g.list.length === 1 ? 'stops' : 'stop') : 'may stop'} connecting on ${fmtCalDay(g.day)}`;
 
 function csv(ctx, sims) {
   const rows = sims.map((c) => [c.name, c.released, c.connects ? 'connects' : 'cannot connect', c.version || '', c.suite || '', c.group || '',
@@ -67,6 +102,7 @@ export function clientsView(ctx) {
     return wrap;
   }
   const failing = sims.filter((c) => !c.connects);
+  const at = ctx.ev.evaluatedAt;
   const bar = outcomeBar(sims);
   const state = { only: false };
   const head = h('section', { class: 'card', 'aria-labelledby': 'cl-h' },
@@ -78,7 +114,14 @@ export function clientsView(ctx) {
       h('a', { href: '#/help?topic=clients' }, 'How clients are simulated')),
     bar.bar, bar.legend,
     failing.length ? h('div', { class: 'stdchips' }, failing.map((c) => h('span', { class: 'stdchip stdchip-bad', title: c.why },
-      h('span', { class: 'stdchip-glyph', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'stdchip-name' }, c.name)))) : null);
+      h('span', { class: 'stdchip-glyph', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'stdchip-name' }, c.name)))) : null,
+    ...stopping(sims, at).map((g) => h('div', { class: 'cl-stopping' },
+      h('p', { class: 'cl-stopping-head' }, h('b', null, stoppingLine(g)),
+        g.will ? ': their browser or operating system stops trusting a CA key on the chain. '
+          : ': their browser or operating system stops trusting a CA key on one of the chains this server sends, and the server chooses which one a client gets. ',
+        h('a', { href: '#/help?topic=clients' }, 'Why')),
+      h('div', { class: 'stdchips' }, g.list.map((c) => h('span', { class: 'stdchip stdchip-warn', title: c.note },
+        h('span', { class: 'stdchip-glyph', 'aria-hidden': 'true' }, '!'), h('span', { class: 'stdchip-name' }, c.name)))))));
   wrap.appendChild(head);
   const body = h('div');
   const paint = () => {
@@ -89,7 +132,7 @@ export function clientsView(ctx) {
         h('h2', { id: `cl-${fam}` }, FAMILY[fam]),
         h('div', { class: 'tablewrap' }, h('table', { class: 'cl-table' },
           h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Client'), h('th', { scope: 'col' }, 'Version'), h('th', { scope: 'col' }, 'Cipher suite'), h('th', { scope: 'col' }, 'Key exchange'), h('th', { scope: 'col' }, 'Properties'))),
-          h('tbody', null, list.map(row)))));
+          h('tbody', null, list.map((c) => row(c, at))))));
     }).filter(Boolean));
   };
   paint();
@@ -107,5 +150,7 @@ export function clientsCard(ctx) {
   return h('section', { class: 'card clcard', 'aria-labelledby': 'clcard-h' },
     h('div', { class: 'cfg-head' }, h('h2', { id: 'clcard-h' }, clientsLine(sims)), h('a', { href: '#', class: 'xlink', onclick: go }, 'Client by client')),
     bar.bar, bar.legend,
-    failing.length ? h('p', { class: 'cl-failing' }, h('b', null, 'Cannot connect: '), failing.map((c) => c.name).join(', '), '.') : null);
+    failing.length ? h('p', { class: 'cl-failing' }, h('b', null, 'Cannot connect: '), failing.map((c) => c.name).join(', '), '.') : null,
+    ...stopping(sims, ctx.ev.evaluatedAt).map((g) => h('p', { class: 'cl-failing' },
+      h('b', null, `${g.will ? 'Stop' : 'May stop'} connecting on ${fmtCalDay(g.day)}: `), g.list.map((c) => c.name).join(', '), '.')));
 }

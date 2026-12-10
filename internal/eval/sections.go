@@ -137,6 +137,9 @@ func annotate(findings []Finding) {
 		if f.ID == "CERT.NAME-MISMATCH" && strings.Contains(f.Detail, "[no-sni]") {
 			f.Availability = false // only clients that send no server name are affected
 		}
+		if f.ID == "CERT.CA-KEY-POLICY" && f.Severity == High {
+			f.Availability = true // the rule is in force: that browser refuses the site
+		}
 	}
 }
 

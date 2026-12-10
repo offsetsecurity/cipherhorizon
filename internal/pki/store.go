@@ -41,6 +41,8 @@ type Store struct {
 	roots       []parsedRoot
 	pool        *x509.CertPool
 	bySHA       map[string]int
+	// keyRules are the root program's rules on CA keys (SetKeyRules); applied only when Constrained.
+	keyRules []KeyRule
 }
 
 type parsedRoot struct {
@@ -84,6 +86,15 @@ func (s *Store) Root(sha string) (Root, bool) {
 		return Root{}, false
 	}
 	return s.roots[i].Root, true
+}
+
+// Cert returns the parsed root with this fingerprint, or nil.
+func (s *Store) Cert(sha string) *x509.Certificate {
+	i, ok := s.bySHA[sha]
+	if !ok {
+		return nil
+	}
+	return s.roots[i].cert
 }
 
 // Certificates returns the parsed roots, in source order.

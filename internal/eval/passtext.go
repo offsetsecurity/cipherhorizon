@@ -29,6 +29,7 @@ var passText = map[string]string{
 	"KX.DH-NOT-SAFE-PRIME":  "The Diffie-Hellman prime is a safe prime or a published group",
 	"CERT.COMPROMISED-ROOT": "The chain does not end at a root whose private key is public",
 	"CERT.DISTRUSTED-KEY":   "No certificate on the chain uses a key on the distrust list",
+	"CERT.CA-KEY-POLICY":    "No CA key on the chain is ECDSA P-256, which Windows (roots, from 2027-02-23), Chrome, Microsoft Edge and Apple (from 2027-03-15) stop trusting",
 	"REV.REVOKED":           "No certificate on the chain is listed on its issuer's CRL",
 	"REV.CRL-BAD-SIGNATURE": "Every CRL read was signed by the certificate's issuer",
 	"REV.CRL-STALE":         "Every CRL read is current",

@@ -17,7 +17,7 @@ func (c CertificateRow) Facts() eval.CertificateFacts {
 }
 
 func certFacts(a map[string]string) eval.CertificateFacts {
-	f := eval.CertificateFacts{Subject: a["subject"], KeyAlgorithm: a["keyAlg"], SigName: a["sigAlg"], IsCA: a["isCA"] == "true", SelfSigned: a["selfSigned"] == "true", SPKISHA256: a["spkiSha256"]}
+	f := eval.CertificateFacts{Subject: a["subject"], KeyAlgorithm: a["keyAlg"], Curve: a["curve"], SigName: a["sigAlg"], IsCA: a["isCA"] == "true", SelfSigned: a["selfSigned"] == "true", SPKISHA256: a["spkiSha256"]}
 	if t, err := time.Parse("2006-01-02T15:04:05Z", a["notBefore"]); err == nil {
 		f.NotBefore = t
 	}
