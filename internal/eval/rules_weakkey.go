@@ -10,9 +10,11 @@ import (
 )
 
 // The weak-key rules report what the scan's key tests proved (internal/weakkey): a key that can be
-// broken from its public half alone. The scan runs the tests on every certificate the server
-// sends and on every SSH host key; the rules only read the result. A report made before the tests
-// existed carries none, and its checks are "not checked", never "passed".
+// broken from its public half alone. The scan runs the tests on the certificates the server
+// sends (within bounds: see tlsprobe's keyTestable) and on every SSH host key; the rules only read
+// the result. A report made before the tests existed carries none, and one where some served key
+// went untested carries them on only some; either way its checks are "not checked", never
+// "passed".
 
 var (
 	citROCA = Citation{Title: "CVE-2017-15361 (ROCA): Infineon RSALib generates RSA keys that can be factored; Nemec et al., \"The Return of Coppersmith's Attack\", CCS 2017",
@@ -68,16 +70,21 @@ func hasWeak(kt *tlsprobe.KeyTests, kind weakkey.Kind) (string, bool) {
 	return "", false
 }
 
-// keyTestsRan reports whether the report carries weak-key test results at all.
+// keyTestsRan reports whether the report carries weak-key test results for every certificate in
+// it. A report made before the tests carries none; a scan that left some keys untested (past the
+// first certificates of a long chain, an RSA key too large to test, or once its time was up)
+// carries them on only some, and "nothing found" would then claim more than was checked.
 func keyTestsRan(rep *tlsprobe.Report) bool {
+	tested := false
 	for _, cr := range rep.Certificates {
 		for _, ci := range cr.Chain {
-			if ci.KeyTests != nil {
-				return true
+			if ci.KeyTests == nil {
+				return false
 			}
+			tested = true
 		}
 	}
-	return false
+	return tested
 }
 
 func tlsWeakKeyRules() []rule {

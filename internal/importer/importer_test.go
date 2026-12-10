@@ -201,6 +201,9 @@ func TestRefusals(t *testing.T) {
 	nested := strings.Repeat(`{"a":`, 30) + `1` + strings.Repeat(`}`, 30)
 	manyNodes := `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"x":[` + strings.TrimSuffix(strings.Repeat("1,", 20_000), ",") + `]}`
 	longString := `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"x":"` + strings.Repeat("a", 2000) + `"}`
+	occurrence := func(n string) string {
+		return `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[{"type":"library","name":"c","evidence":{"occurrences":[{"location":"a","line":` + n + `,"offset":` + n + `}]}}]}`
+	}
 	comps := func(n int) string {
 		var sb strings.Builder
 		sb.WriteString(`{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[`)
@@ -225,6 +228,9 @@ func TestRefusals(t *testing.T) {
 		{"nested too deep", nested, "limits", "nested more than"},
 		{"too many values", manyNodes, "limits", "more than"},
 		{"a huge string", longString, "limits", "longer than"},
+		{"a huge exponent", occurrence("1e999999"), "limits", "exponent outside"},
+		{"a huge negative exponent", occurrence("1E-999999"), "limits", "exponent outside"},
+		{"a long number", occurrence(strings.Repeat("9", 2000)), "limits", "a number in the document is longer than"},
 		{"too many components", comps(51), "limits", "components"},
 		{"not JSON", `{"bomFormat":`, "format", "not valid JSON"},
 		{"truncated", `{"bomFormat":"CycloneDX","components":[`, "format", "not valid JSON"},
@@ -252,6 +258,31 @@ func TestRefusals(t *testing.T) {
 	}
 	if _, err := importer.Parse([]byte(valid), lim); err != nil {
 		t.Errorf("a minimal valid document was refused: %v", err)
+	}
+	if _, err := importer.Parse([]byte(occurrence("12")), lim); err != nil {
+		t.Errorf("a document with ordinary numbers was refused: %v", err)
+	}
+}
+
+// The number limits keep huge exponents and long numbers away from the schema validator, which
+// reads each number as an exact fraction, and refuse nothing a float64 or a 64-bit integer holds.
+func TestNumberLimits(t *testing.T) {
+	lim := importer.DefaultLimits
+	for _, n := range []string{
+		"0", "-0", "7", "0.5", "1.5e3", "18446744073709551615", "-9223372036854775808",
+		"1.7976931348623157e+308", "-2.2250738585072014e-308", "5e-324", "4.9E-324",
+		"1e400", "1E+400", "1e-400", "1e0000400", strings.Repeat("1", 64),
+	} {
+		if err := importer.CheckLimits([]byte(`{"n":[`+n+`]}`), lim); err != nil {
+			t.Errorf("%s was refused: %v", n, err)
+		}
+	}
+	for _, n := range []string{"1e401", "1E-401", "1e+401", "1e999999", "1e-999999", "0e999999", "1e99999999999999999999", strings.Repeat("1", 65)} {
+		err := importer.CheckLimits([]byte(`{"n":[`+n+`]}`), lim)
+		var ie *importer.Error
+		if !errors.As(err, &ie) || ie.Stage != "limits" || !strings.Contains(ie.Message, "a number") {
+			t.Errorf("%s: err = %v, want a limits refusal about a number", n, err)
+		}
 	}
 }
 

@@ -136,14 +136,37 @@ func (s *Server) systemObservations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	q := r.URL.Query()
+	var after int64
+	if v := q.Get("after"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeErr(w, http.StatusBadRequest, "after must be an observation id (0 or more)")
+			return
+		}
+		after = n
+	}
+	limit := store.MaxObservationPage
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeErr(w, http.StatusBadRequest, "limit must be a positive number")
+			return
+		}
+		limit = min(n, store.MaxObservationPage)
+	}
 	if _, err := s.cfg.Store.GetSystem(id); err != nil {
 		storeErr(w, err)
 		return
 	}
-	obs, err := s.cfg.Store.SystemObservations(id, r.URL.Query().Get("current") == "1")
+	// One page at a time: a system's history grows with every scan, upload and import.
+	obs, next, err := s.cfg.Store.SystemObservationsPage(id, q.Get("current") == "1", after, limit)
 	if err != nil {
 		storeErr(w, err)
 		return
+	}
+	if next != 0 {
+		w.Header().Set("X-Next-After", strconv.FormatInt(next, 10))
 	}
 	writeJSON(w, 200, obs)
 }
@@ -207,6 +230,9 @@ func undoCSVSafe(s string) string {
 
 const maxCSVBody = 4 << 20
 
+// maxCSVProblems is how many line problems an import reports before it stops reading.
+const maxCSVProblems = 50
+
 // importSystemsCSV updates systems from a CSV whose first column is the system id. An
 // empty cell leaves the field as it is (clearing is done in the UI or with PATCH), so a
 // partly filled spreadsheet cannot wipe what it does not mention. Every row is checked
@@ -217,6 +243,13 @@ func (s *Server) importSystemsCSV(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "reason is over 200 characters or contains a control character")
 		return
 	}
+	// A 4 MiB CSV can hold hundreds of thousands of rows, each parsed into a patch held in
+	// memory, so it waits for an upload slot like the other large uploads.
+	release, ok := uploadSlot(w, r)
+	if !ok {
+		return
+	}
+	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxCSVBody)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -278,6 +311,12 @@ func parseSystemsCSV(raw []byte) (patches []store.SystemPatchByID, problems []st
 
 	seen := map[int64]bool{}
 	for {
+		// Checked before every row, whether the rows before it were accepted or not: a file of
+		// nothing but bad rows must not grow the list without bound.
+		if len(problems) >= maxCSVProblems {
+			problems = append(problems[:maxCSVProblems], "too many problems; stopping")
+			break
+		}
 		line, _ := cr.FieldPos(0)
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
@@ -330,10 +369,6 @@ func parseSystemsCSV(raw []byte) (patches []store.SystemPatchByID, problems []st
 			continue
 		}
 		patches = append(patches, store.SystemPatchByID{ID: id, Patch: patch})
-		if len(problems) >= 50 {
-			problems = append(problems, "too many problems; stopping")
-			break
-		}
 	}
 	return patches, problems, ""
 }

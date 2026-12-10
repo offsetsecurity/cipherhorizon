@@ -228,7 +228,8 @@ func (s *Server) systemCertificates(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	obs, err := s.cfg.Store.SystemObservations(id, true)
+	// One row per certificate and source class, not every observation of the system.
+	obs, err := s.cfg.Store.SystemCurrentEvidence(id)
 	if err != nil {
 		storeErr(w, err)
 		return

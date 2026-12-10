@@ -173,8 +173,12 @@ func (s *Store) RootSetChanges() ([]RootSetChange, error) {
 
 	out := []RootSetChange{}
 	for _, h := range hosts {
-		srcs, err := s.db.Query(`SELECT id, observed_at FROM sources WHERE asset_id = ? AND ref_kind = 'host_snapshot' AND status = 'active'
-			AND id IN (SELECT o.source_id FROM observations o JOIN entities e ON e.id = o.entity_id WHERE e.kind = 'certificate')
+		// Read only this host's own rows: the unary + keeps SQLite on sources_asset rather than
+		// walking every host's snapshots in ref_id order, and the certificate test is correlated
+		// on the source so it uses observations_source. An uncorrelated IN (SELECT ...) would
+		// read every certificate observation in the graph once per host.
+		srcs, err := s.db.Query(`SELECT id, observed_at FROM sources WHERE asset_id = ? AND +ref_kind = 'host_snapshot' AND status = 'active'
+			AND EXISTS (SELECT 1 FROM observations o JOIN entities e ON e.id = o.entity_id WHERE o.source_id = sources.id AND e.kind = 'certificate')
 			ORDER BY ref_id DESC LIMIT 2`, h.id)
 		if err != nil {
 			return nil, err

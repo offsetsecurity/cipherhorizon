@@ -107,7 +107,9 @@ lifetime limit and the CT requirement. The readiness level is unaffected by trus
 **Weak keys.** The scan tests the public key of every certificate the server sends, and every SSH host key, for
 the ways a key can be broken from its public half alone. A positive is a proof (a factor that divides the modulus,
 a scalar that reproduces the public point), except ROCA, which is the published fingerprint. A report made before
-these tests shows the checks as *not checked*.
+these tests shows the checks as *not checked*. So the server cannot hold a scan with them, the tests run on the
+first 16 certificates of each chain, on RSA keys up to 16384 bits, and not after the scan's time is up. When any
+served key is left untested the scan's notes say how many, and the TLS checks read *not checked*, not passed.
 
 | Rule (TLS; SSH is `SSH.HOSTKEY-…`) | Severity | Fires when | Source |
 |---|---|---|---|

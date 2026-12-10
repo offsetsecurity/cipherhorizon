@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -191,6 +192,10 @@ func (d *Distrust) ListedOnPathIn(path []*x509.Certificate, store string) []List
 const (
 	maxPathLen = 8
 	maxPaths   = 16
+	// maxPathVisits caps the certificates the search steps onto, whether or not they lead to a
+	// root: served CA certificates that all issue one another (one name and key, different
+	// serials) otherwise give 15!/8! orderings to walk. Real chains need a few dozen at most.
+	maxPathVisits = 1024
 )
 
 // Paths returns every path from the served leaf to a root in store along which each signature
@@ -200,17 +205,37 @@ const (
 // a cryptographic path?", and evaluation reports the rest as findings on that path. It exists
 // because crypto/x509 silently drops paths through keys it has hardcoded as distrusted, which
 // would hide the very path an evaluation has to show.
+//
+// The work is bounded, not just the result: each signature is checked once, and the search stops
+// after maxPathVisits certificates, returning the paths found so far.
 func Paths(s *Served, store *Store) [][]*x509.Certificate {
 	if s == nil || store == nil || s.Leaf() == nil {
 		return nil
 	}
 	inters := s.Intermediates()
+	// The same issuer and subject meet on many branches; verify each pair's signature once.
+	type edge struct{ parent, child *x509.Certificate }
+	checked := map[edge]bool{}
+	issued := func(parent, child *x509.Certificate) bool {
+		if !bytes.Equal(parent.RawSubject, child.RawIssuer) {
+			return false
+		}
+		e := edge{parent, child}
+		ok, done := checked[e]
+		if !done {
+			ok = Issued(parent, child)
+			checked[e] = ok
+		}
+		return ok
+	}
 	var out [][]*x509.Certificate
+	visits := 0
 	var walk func(path []*x509.Certificate)
 	walk = func(path []*x509.Certificate) {
-		if len(out) >= maxPaths {
+		if len(out) >= maxPaths || visits >= maxPathVisits {
 			return
 		}
+		visits++
 		cur := path[len(path)-1]
 		if _, ok := store.bySHA[Fingerprint(cur)]; ok {
 			out = append(out, append([]*x509.Certificate(nil), path...))
@@ -220,12 +245,12 @@ func Paths(s *Served, store *Store) [][]*x509.Certificate {
 			return
 		}
 		for _, r := range store.roots {
-			if !onPath(path, r.cert) && Issued(r.cert, cur) {
+			if !onPath(path, r.cert) && issued(r.cert, cur) {
 				walk(append(path, r.cert))
 			}
 		}
 		for _, c := range inters {
-			if !onPath(path, c) && Issued(c, cur) {
+			if !onPath(path, c) && issued(c, cur) {
 				walk(append(path, c))
 			}
 		}

@@ -71,11 +71,18 @@ func Encode(s string) []byte {
 
 // Width is the advance width of s in points.
 func Width(f Font, size float64, s string) float64 {
+	return float64(units(f, s)) * size / 1000
+}
+
+// units is the advance width of s in thousandths of the font size. It adds up
+// rune by rune: split at a rune boundary, units(f, a+b) is units(f, a) +
+// units(f, b).
+func units(f Font, s string) int {
 	total := 0
 	for _, b := range Encode(s) {
 		total += glyphWidth(f, b)
 	}
-	return float64(total) * size / 1000
+	return total
 }
 
 func glyphWidth(f Font, b byte) int {

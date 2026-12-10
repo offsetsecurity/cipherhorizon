@@ -60,12 +60,22 @@ type ScanOptions struct {
 	Concurrency    int
 	MaxConnections int
 	HTTPChecks     bool
+	// MaxConcurrent is how many ad-hoc scans (tls_scan and ssh_scan together) run at once across
+	// every caller of this server (default 2, like serve's --max-concurrent-scans); a call beyond
+	// it waits for one to finish. ScanTimeout bounds one whole scan (default 10 minutes, like the
+	// server's scan runner).
+	MaxConcurrent int
+	ScanTimeout   time.Duration
 }
 
 // Server is the MCP server with the options it was built from.
 type Server struct {
 	*mcp.Server
 	opts Options
+	// scans and finds hold one slot per ad-hoc scan and domain_find run in progress, shared by
+	// every caller: how much this server connects at once is the operator's limit, not the
+	// number of calls a caller keeps open.
+	scans, finds chan struct{}
 }
 
 // New builds the MCP server: tools in a fixed order, the resources and the prompts.
@@ -85,7 +95,14 @@ func New(opts Options) *Server {
 	if opts.Scan.MaxConnections == 0 {
 		opts.Scan.MaxConnections = 2000
 	}
-	s := &Server{opts: opts}
+	if opts.Scan.MaxConcurrent <= 0 {
+		opts.Scan.MaxConcurrent = 2
+	}
+	if opts.Scan.ScanTimeout <= 0 {
+		opts.Scan.ScanTimeout = 10 * time.Minute
+	}
+	// domain_find runs one at a time, like the server's own discoveries.
+	s := &Server{opts: opts, scans: make(chan struct{}, opts.Scan.MaxConcurrent), finds: make(chan struct{}, 1)}
 	s.Server = mcp.NewServer(&mcp.Implementation{Name: "cipherhorizon", Title: "CipherHorizon", Version: opts.Version},
 		&mcp.ServerOptions{Instructions: s.instructions(), Logger: opts.Log})
 	if !opts.NoScan {
@@ -192,4 +209,15 @@ func ctxErr(ctx context.Context) error {
 		return fmt.Errorf("the request was cancelled before the scan finished")
 	}
 	return nil
+}
+
+// acquire takes a slot of sem, waiting while every slot is in use, or gives up when the call is
+// cancelled. The caller gives the slot back with <-sem.
+func acquire(ctx context.Context, sem chan struct{}) error {
+	select {
+	case sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctxErr(ctx)
+	}
 }
