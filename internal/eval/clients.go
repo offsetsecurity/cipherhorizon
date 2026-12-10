@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -82,16 +83,6 @@ type ClientSummary struct {
 
 // Clients lists the client profiles in display order.
 func Clients() []ClientProfile { return append([]ClientProfile(nil), clientProfiles...) }
-
-// ClientByID finds a profile.
-func ClientByID(id string) (ClientProfile, bool) {
-	for _, c := range clientProfiles {
-		if c.ID == id {
-			return c, true
-		}
-	}
-	return ClientProfile{}, false
-}
 
 // SummariseClients tallies the simulated outcomes.
 func SummariseClients(sims []ClientSim) *ClientSummary {
@@ -325,7 +316,7 @@ func (p ClientProfile) canAuthenticate(k certKinds) (bool, string) {
 	if !k.anyServed {
 		return true, "" // nothing read: do not invent a failure
 	}
-	has := func(fam string) bool { return contains(p.SigAlgs, fam) }
+	has := func(fam string) bool { return slices.Contains(p.SigAlgs, fam) }
 	switch {
 	case k.ecdsa && has("ecdsa"), k.rsa && (has("rsa_pss") || has("rsa_pkcs1")), k.ed25519 && has("ed25519"), k.pq && has("mldsa"):
 	default:
@@ -400,7 +391,7 @@ func simulateClient(c *ctx, p ClientProfile, kinds certKinds) ClientSim {
 			return ranked[i].Rank < ranked[j].Rank
 		})
 		for i := range ranked {
-			if contains(offered, ranked[i].Name) && c.kexWorks(p, ranked[i], version) {
+			if slices.Contains(offered, ranked[i].Name) && c.kexWorks(p, ranked[i], version) {
 				chosen = &ranked[i]
 				break
 			}
@@ -422,7 +413,7 @@ func simulateClient(c *ctx, p ClientProfile, kinds certKinds) ClientSim {
 		// Say which it was: no suite in common, or a suite whose key exchange the client cannot do.
 		common := 0
 		for _, s := range accepted {
-			if contains(offered, s.Name) {
+			if slices.Contains(offered, s.Name) {
 				common++
 			}
 		}

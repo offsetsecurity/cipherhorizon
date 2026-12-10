@@ -2,6 +2,7 @@ package reportpdf
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1171,7 +1172,7 @@ func (x *endpoint) keyExchange() sectionContent {
 	r := x.ev.Readiness
 	var pq []string
 	for _, g := range x.rep.Groups {
-		if g.PQ && !g.Obsolete && !contains(pq, g.Name) {
+		if g.PQ && !g.Obsolete && !slices.Contains(pq, g.Name) {
 			pq = append(pq, g.Name)
 		}
 	}
@@ -1253,15 +1254,6 @@ func (x *endpoint) keyExchange() sectionContent {
 			x.f.Add(pdf.Para{Spans: sp, After: 6})
 		}
 	}}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // levelScale draws the readiness ladder L0..L4 with the endpoint's level marked.
@@ -1620,7 +1612,7 @@ func signatureFact(s *tlsprobe.SignatureResult) string {
 		switch {
 		case a.PQ:
 			pq = append(pq, a.Algorithm)
-		case !contains(classical, a.Algorithm):
+		case !slices.Contains(classical, a.Algorithm):
 			classical = append(classical, a.Algorithm)
 		}
 	}

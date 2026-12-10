@@ -76,8 +76,9 @@ shipped.
 
 Container image: `ghcr.io/offsetsecurity/cipherhorizon:<version>` (multi-arch: `linux/amd64`, `linux/arm64`),
 built from the `Dockerfile`: distroless `static` base, non-root (uid 65532), data in `/data`. Tags: exact
-version always; `<major>.<minor>` and `latest` only for stable (non-0.x, non-pre-release) versions, so
-**`latest` does not exist until 1.0**. Pin an exact version.
+version always; `<major>.<minor>` and `latest` for every release except release candidates (`-rc.N`), starting with the
+release after 0.10.0. While the project is in 0.x a minor release can change behaviour, so pin an exact version
+where that matters.
 
 ## Install
 
@@ -167,7 +168,7 @@ Two different questions, two different documents:
 | `.deb` / `.rpm` with a systemd unit | **0.1.0** | GoReleaser `nfpms`; hardened unit, settings in `/etc/cipherhorizon/env` |
 | Windows service | **0.1.0** | `cipherhorizon service install`: LocalService account, data in `%ProgramData%` |
 | Podman Quadlet, macOS launchd agent | **0.1.0** | files in `deploy/` |
-| winget, Chocolatey | later | after 1.0; both need a stable, non-pre-release version |
+| winget, Chocolatey | later | after 1.0 |
 | Helm chart / Kubernetes manifests | later | when there is a multi-user story (see the product roadmap) |
 | Docker Hub mirror | not planned | GHCR is enough; avoids a second set of credentials |
 

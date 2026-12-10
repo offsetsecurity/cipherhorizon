@@ -6,7 +6,7 @@ services: promptly, and privately until a fix is out.
 
 ## Supported versions
 
-This project is in its `0.x` pre-release series. Only the **latest released version** and the `main` branch are
+This project is in its `0.x` series. Only the **latest released version** and the `main` branch are
 supported; older releases do not receive fixes, so please reproduce against the latest release (or `main`)
 before reporting. Security fixes ship as a patch release with a GitHub Security Advisory
 ([release process](docs/engineering/RELEASING.md)).

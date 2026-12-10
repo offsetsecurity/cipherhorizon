@@ -16,8 +16,11 @@ export async function fixesPhase({ check, js, go, sleep, shot, api, viewport, CO
     }
     return null;
   };
-  const state = () => js(`return { big: document.querySelector('#fix-state .fixstate-big')?.textContent || '', line: document.querySelector('#fix-state .fixstate-line')?.textContent || '',
-    buttons: [...document.querySelectorAll('main button')].map((b) => b.textContent.trim()) }`);
+  // stray: text the DOM wrote for a missing child ("null", "undefined", ...), by the element it sits in.
+  const state = () => js(`const w = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT), stray = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (/^(null|undefined|false|NaN|\\[object \\w+\\])$/.test(n.textContent.trim())) stray.push(n.textContent.trim() + ' in ' + (n.parentElement?.className || n.parentElement?.tagName));
+    return { big: document.querySelector('#fix-state .fixstate-big')?.textContent || '', line: document.querySelector('#fix-state .fixstate-line')?.textContent || '',
+    buttons: [...document.querySelectorAll('main button')].map((b) => b.textContent.trim()), stray }`);
   const waitState = async (re) => { for (let i = 0; i < 80; i++) { const s = await state(); if (re.test(s.big)) return s; await sleep(500); } return state(); };
 
   const off = await fetch(`${CONTROL}/pq/off`, { method: 'POST' });
@@ -60,6 +63,8 @@ export async function fixesPhase({ check, js, go, sleep, shot, api, viewport, CO
   await js(`document.getElementById('fix-scan').click()`);
   st = await waitState(/Not fixed yet/);
   check('E2E-FX.3', 'Scan now on the unchanged endpoint: the page updates by itself to Not fixed yet', /Not fixed yet/.test(st.big) && /Checked/.test(st.line), JSON.stringify(st));
+  check('E2E-FX.3b', 'a fix being worked on offers Put on hold and Drop it, and the page has no stray words such as null',
+    st.buttons.includes('Put on hold') && st.buttons.includes('Drop it') && !st.stray.length, JSON.stringify({ buttons: st.buttons, stray: st.stray }));
 
   // E2E-FX.4: the operator really enables it; the next scan marks it fixed with nobody pressing more.
   const on = await fetch(`${CONTROL}/pq/on`, { method: 'POST' });
@@ -70,6 +75,8 @@ export async function fixesPhase({ check, js, go, sleep, shot, api, viewport, CO
   check('E2E-FX.4', 'with post-quantum key exchange really enabled, the next scan turns the fix to Fixed, confirmed by the scan of today; the history says a scan confirmed it',
     on.ok && st.big === 'Fixed' && /Confirmed by the scan of/.test(st.line) && hist.some((x) => /A scan confirmed it is fixed/.test(x)) && hist.some((x) => /^Assigned by/.test(x)),
     JSON.stringify({ st, hist }));
+  check('E2E-FX.4b', 'a fixed fix offers neither Put on hold nor Resume now, and the page has no stray words such as null (0.10.0 printed "null" under the cards)',
+    !st.buttons.includes('Put on hold') && !st.buttons.includes('Resume now') && !st.stray.length, JSON.stringify({ buttons: st.buttons, stray: st.stray }));
 
   // E2E-FX.5: the list: progress out of scanned endpoints, sections in plain words, Assign on what is next.
   await go('#/fixes');
@@ -108,7 +115,7 @@ export async function fixesPhase({ check, js, go, sleep, shot, api, viewport, CO
   await js(`document.getElementById('hold-why').value = 'change freeze until the new year'; document.getElementById('hold-until').value = '${until}'; document.querySelector('.modal form').requestSubmit()`);
   st = await waitState(/On hold/);
   check('E2E-FX.7', 'Put on hold takes a reason and a date; the fix reads On hold until that date and offers Resume now',
-    st.big === 'On hold' && /On hold until/.test(st.line) && st.buttons.includes('Resume now'), JSON.stringify(st));
+    st.big === 'On hold' && /On hold until/.test(st.line) && st.buttons.includes('Resume now') && !st.stray.length, JSON.stringify(st));
 
   // E2E-FX.8: Renewals: certificates by date, assigned the same way.
   await go('#/renewals');

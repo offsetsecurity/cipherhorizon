@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,7 +143,7 @@ func (d *Discoverer) run(ctx context.Context, cancel context.CancelFunc, rec sto
 	}()
 
 	var stored []string
-	if contains(rec.Sources, namefind.SourceStored) {
+	if slices.Contains(rec.Sources, namefind.SourceStored) {
 		var err error
 		if stored, err = d.st.KnownNamesUnder(rec.Domain); err != nil {
 			d.log.Error("reading the names already held", "err", err)
@@ -232,15 +233,6 @@ func stripBlocked(reason string) string {
 	return strings.TrimPrefix(reason, ErrBlocked.Error()+": ")
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 // CheckDomain decides whether names under domain may be looked for (REQ-DD-10). Without a scan
 // scope any domain may. With one, the domain must be inside a scope domain, or the scope must
 // have networks: then each found name is checked against them, and refused when outside.
@@ -308,18 +300,18 @@ func (s *Server) startDiscovery(w http.ResponseWriter, r *http.Request) {
 	sources := []string{}
 	for _, src := range in.Sources {
 		src = strings.ToLower(strings.TrimSpace(src))
-		if !contains(namefind.AllSources, src) {
+		if !slices.Contains(namefind.AllSources, src) {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("unknown source %q; the sources are %s", src, strings.Join(namefind.AllSources, ", ")))
 			return
 		}
-		if !contains(sources, src) {
+		if !slices.Contains(sources, src) {
 			sources = append(sources, src)
 		}
 	}
 	if len(sources) == 0 {
 		sources = []string{namefind.SourceStored, namefind.SourceDNS}
 	}
-	if contains(sources, namefind.SourceCT) && !d.CTAllowed() {
+	if slices.Contains(sources, namefind.SourceCT) && !d.CTAllowed() {
 		writeErr(w, http.StatusBadRequest, "searching certificate logs is turned off. It sends the domain name to "+d.CTService()+
 			"; an administrator can turn it on in Settings")
 		return
@@ -338,7 +330,7 @@ func (s *Server) startDiscovery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("at most %d names in the list", maxBulkLines))
 		return
 	}
-	if len(list) > 0 && !contains(sources, namefind.SourceList) {
+	if len(list) > 0 && !slices.Contains(sources, namefind.SourceList) {
 		sources = append(sources, namefind.SourceList)
 	}
 	sort.Slice(sources, func(i, j int) bool {

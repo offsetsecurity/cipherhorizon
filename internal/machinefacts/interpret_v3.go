@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,6 +85,15 @@ func bySig(items []Item) ([]string, map[string][]Item) {
 	}
 	return order, m
 }
+
+// Patterns used inside per-line and per-item loops, compiled once.
+var (
+	upperStartRE   = regexp.MustCompile(`^[A-Z0-9]`)
+	dottedNumberRE = regexp.MustCompile(`^[0-9.]+$`)
+	commonNameRE   = regexp.MustCompile(`CN=([^,]+)`)
+	iisSiteNameRE  = regexp.MustCompile(`name="([^"]+)"`)
+	iisBindingRE   = regexp.MustCompile(`bindingInformation="([^"]+)"`)
+)
 
 var versionRE = regexp.MustCompile(`\d+(\.\d+)+[A-Za-z0-9+~.-]*`)
 
@@ -638,7 +648,7 @@ func (b *configBuilder) runtimeFromQuery(sig string, list []Item) {
 		for _, l := range lines {
 			head, _, hasHead := strings.Cut(l, ":")
 			indented := (!hasHead || strings.Contains(head, " ") || strings.Contains(head, ",")) && len(extra) > 0 &&
-				strings.HasPrefix(extra[len(extra)-1].Name, "cipherhorizon:algorithms:") && regexp.MustCompile(`^[A-Z0-9]`).MatchString(l)
+				strings.HasPrefix(extra[len(extra)-1].Name, "cipherhorizon:algorithms:") && upperStartRE.MatchString(l)
 			switch {
 			case strings.HasPrefix(l, "libgcrypt"):
 				backend = "libgcrypt " + firstVersion(l)
@@ -953,7 +963,7 @@ func opensslListedName(l string) string {
 	var best string
 	for _, n := range strings.Split(inner, ",") {
 		n = strings.TrimSpace(n)
-		if n == "" || regexp.MustCompile(`^[0-9.]+$`).MatchString(n) || strings.HasPrefix(n, "id-") {
+		if n == "" || dottedNumberRE.MatchString(n) || strings.HasPrefix(n, "id-") {
 			continue
 		}
 		if algoNames[strings.ToLower(n)] != "" || isCatalogueName(n) {
@@ -1486,7 +1496,7 @@ func (b *configBuilder) buildKeyProviders(items []Item) {
 			hardware++
 		}
 		cn := e.subject
-		if m := regexp.MustCompile(`CN=([^,]+)`).FindStringSubmatch(e.subject); m != nil {
+		if m := commonNameRE.FindStringSubmatch(e.subject); m != nil {
 			cn = m[1]
 		}
 		props = append(props, prop("key", cn+" → "+e.provider+" (sha1 "+e.hash+")"))
@@ -1562,12 +1572,12 @@ func (b *configBuilder) buildTLSBindings(items []Item) {
 			sources = append(sources, it.Fields[0])
 			switch {
 			case strings.HasPrefix(l, "<site "):
-				if m := regexp.MustCompile(`name="([^"]+)"`).FindStringSubmatch(l); m != nil {
+				if m := iisSiteNameRE.FindStringSubmatch(l); m != nil {
 					site = m[1]
 				}
 			case strings.Contains(l, `protocol="https"`):
 				info := ""
-				if m := regexp.MustCompile(`bindingInformation="([^"]+)"`).FindStringSubmatch(l); m != nil {
+				if m := iisBindingRE.FindStringSubmatch(l); m != nil {
 					info = m[1]
 				}
 				props = append(props, prop("iis-binding", site+": https "+info))
@@ -1677,7 +1687,7 @@ func (b *configBuilder) buildListeners(items []Item) {
 			procs[key] = p
 			order = append(order, key)
 		}
-		if pid != "" && key != "unknown" && !containsString(p.pids, pid) {
+		if pid != "" && key != "unknown" && !slices.Contains(p.pids, pid) {
 			p.pids = append(p.pids, pid)
 		}
 		if exe != "" || libs != "" {
@@ -1753,15 +1763,6 @@ func (b *configBuilder) buildListeners(items []Item) {
 		}
 		b.add(collector.CryptoAsset{Component: cdx.Component{BOMRef: ref, Type: cdx.ComponentTypeApplication, Name: name, Properties: &props}})
 	}
-}
-
-func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // buildKernelCrypto: the kernel's registered algorithms and loaded crypto modules, as one record

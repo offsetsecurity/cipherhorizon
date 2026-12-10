@@ -5,7 +5,7 @@
 <h1 align="center">CipherHorizon</h1>
 
 <p align="center">
-  <a href="https://github.com/offsetsecurity/cipherhorizon/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/offsetsecurity/cipherhorizon?include_prereleases&sort=semver&label=release"></a>
+  <a href="https://github.com/offsetsecurity/cipherhorizon/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/offsetsecurity/cipherhorizon?sort=semver&label=release"></a>
   <a href="https://github.com/offsetsecurity/cipherhorizon/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/offsetsecurity/cipherhorizon/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/offsetsecurity/cipherhorizon/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/offsetsecurity/cipherhorizon/actions/workflows/codeql.yml/badge.svg"></a>
   <br>
@@ -28,8 +28,8 @@
 a readiness level from L0 to L4, and one CycloneDX CBOM, self-hosted.** By [Offset Security](https://offsetsecurity.net/).
 
 > [!NOTE]
-> **Pre-release (`0.x`).** It works and is tested against real servers, but options and the API may still change
-> before 1.0 ([release checklist](docs/engineering/RELEASE-CHECKLIST-1.0.md)).
+> **`0.x` series.** It works and is tested against real servers, but options and the API may still change
+> at a minor release before 1.0 ([release checklist](docs/engineering/RELEASE-CHECKLIST-1.0.md)).
 
 Recorded traffic is protected today only if the key exchange was post-quantum: NIST IR 8547 deprecates the
 quantum-vulnerable algorithms after 2030 and disallows them after 2035, and anything harvested before then can be

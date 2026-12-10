@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -149,10 +150,10 @@ func algorithmsInUse(rep *tlsprobe.Report, suites []SuiteStrength) []AlgorithmUs
 			byKey[k] = u
 			order = append(order, k)
 		}
-		if version != "" && !contains(u.Versions, version) {
+		if version != "" && !slices.Contains(u.Versions, version) {
 			u.Versions = append(u.Versions, version)
 		}
-		if usedBy != "" && !contains(u.UsedBy, usedBy) {
+		if usedBy != "" && !slices.Contains(u.UsedBy, usedBy) {
 			u.UsedBy = append(u.UsedBy, usedBy)
 		}
 	}

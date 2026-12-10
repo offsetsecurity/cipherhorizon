@@ -3,7 +3,7 @@
 // legend for every level badge, across every protocol. Below: where you stand as one status band
 // with a card per protocol (each with its own measure, never added together), then the latest
 // results and what to fix first.
-import { h, clear, relTime, daysUntil } from '../dom.js';
+import { h, clear, fill, relTime, daysUntil } from '../dom.js';
 import { api } from '../api.js';
 import { levelBadge, bandBadge, statusPill, sevBadge, countUp } from '../ui.js';
 import { mark } from '../charts.js';
@@ -257,7 +257,7 @@ export async function render(root) {
   const shown = assets.filter((a) => a.lastDone || a.latest)
     .sort((a, b) => new Date(b.lastDone?.finishedAt || b.latest?.queuedAt || 0) - new Date(a.lastDone?.finishedAt || a.latest?.queuedAt || 0))
     .slice(0, 6);
-  clear(lower).append(
+  fill(lower,
     h('section', { class: 'card recent', 'aria-labelledby': 'recent-h' },
       h('div', { class: 'panel-head' }, h('h2', { id: 'recent-h' }, 'Latest results'),
         h('span', { class: 'row' }, h('a', { href: '#/endpoints' }, 'TLS endpoints'), h('a', { href: '#/ssh' }, 'SSH servers'))),

@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"slices"
 	"sort"
 	"strings"
 
@@ -73,7 +74,7 @@ func FromSSHReport(rep *sshprobe.Report) []collector.CryptoAsset {
 		for _, n := range names {
 			r, ok := registry.Lookup(kind, n)
 			if !ok || r.Catalogue == "" {
-				if !contains(unknown, n) && n != "none" {
+				if !slices.Contains(unknown, n) && n != "none" {
 					unknown = append(unknown, n)
 				}
 				continue
@@ -199,18 +200,9 @@ func boolText(b bool) string {
 func merge(a, b []string) []string {
 	out := append([]string(nil), a...)
 	for _, x := range b {
-		if !contains(out, x) {
+		if !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
 	return out
-}
-
-func contains(ss []string, s string) bool {
-	for _, x := range ss {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

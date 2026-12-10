@@ -361,7 +361,7 @@ func sshConformance(c *sshCtx, b *SSHBaseline) *Conformance {
 		default:
 			v.Met = false
 			for _, n := range c.offeredOf(r.Kind) {
-				if contains(r.AnyOf, n) {
+				if slices.Contains(r.AnyOf, n) {
 					v.Met = true
 					break
 				}
@@ -410,7 +410,7 @@ func sshdConfigBlock(c *sshCtx, b *SSHBaseline, conf *Conformance) string {
 		}
 		var keep, notes []string
 		for _, e := range b.Allowed[k.kind] {
-			if contains(offered, e.Name) {
+			if slices.Contains(offered, e.Name) {
 				keep = append(keep, e.Name)
 			}
 		}
@@ -441,7 +441,7 @@ func sshdConfigBlock(c *sshCtx, b *SSHBaseline, conf *Conformance) string {
 		}
 		fmt.Fprintf(&w, "%s %s\n", k.directive, strings.Join(keep, ","))
 	}
-	if contains(c.comp, "zlib") {
+	if slices.Contains(c.comp, "zlib") {
 		w.WriteString("Compression no\n")
 	}
 	for _, ch := range conf.Changes {
@@ -468,7 +468,7 @@ func hostKeyFallback(c *sshCtx, b *SSHBaseline) BaselineEntry {
 
 func anyIn(want, have []string) bool {
 	for _, w := range want {
-		if contains(have, w) {
+		if slices.Contains(have, w) {
 			return true
 		}
 	}
@@ -481,7 +481,7 @@ func sameSet(a, b []string) bool {
 		return false
 	}
 	for _, x := range a {
-		if !contains(b, x) {
+		if !slices.Contains(b, x) {
 			return false
 		}
 	}

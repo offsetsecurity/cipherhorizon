@@ -151,7 +151,7 @@ signs:
 
 release:
   # Created as a draft; the release workflow publishes it only after the container image and the
-  # provenance attestations are also in place. 0.x releases are flagged pre-release there.
+  # provenance attestations are also in place. Release candidates (-rc.N) are flagged pre-release there.
   draft: true
   replace_existing_draft: true
   name_template: "CipherHorizon v{{ .Version }}"

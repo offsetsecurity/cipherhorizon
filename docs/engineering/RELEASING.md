@@ -21,8 +21,9 @@ The Go packages are under `internal/` and are not a public API.
 
 ### The 0.x series (where this project starts)
 
-`0.y.z` means *initial development*: anything may change at a minor release. First release: **`v0.1.0`, flagged
-"Pre-release"** on GitHub. While in 0.x:
+`0.y.z` means *initial development*: anything may change at a minor release. Releases up to
+`v0.10.0` were flagged "Pre-release" on GitHub; since then 0.x releases are ordinary releases and only release
+candidates (`-rc.N`) carry the flag. While in 0.x:
 
 | Change | Bump |
 |---|---|
@@ -33,7 +34,7 @@ Breaking changes in 0.x still get a `!` in the PR title and a **Breaking** note 
 
 ### 1.0.0 criteria
 
-Cut 1.0.0 (drop the pre-release flag, start honouring "minor = backwards compatible") when all hold:
+Cut 1.0.0 (start honouring "minor = backwards compatible") when all hold:
 
 1. the CLI flags, `/api/v1` and the schema versions have gone two minor releases without a breaking change;
 2. the database migration path is tested from every released version;
@@ -113,8 +114,8 @@ Prerequisites: you are a maintainer; `main` is green; Actions are enabled; you h
       an SBOM per archive, a **keyless cosign signature** of the checksums and a **build-provenance
       attestation**; everything is uploaded to a **draft** release;
    4. `image` — multi-arch (amd64, arm64) container image to GHCR, signed by digest, with provenance and SBOM;
-   5. `publish` — only when 3 and 4 succeeded: the draft is published. `0.x` and `-rc` versions are marked
-      **Pre-release** and do not become "latest".
+   5. `publish` — only when 3 and 4 succeeded: the draft is published. `-rc` versions are marked
+      **Pre-release** and do not become "latest"; every other version does.
 7. **Verify** the published release exactly as a user would (commands in [DISTRIBUTION.md](DISTRIBUTION.md#verifying-a-download)),
    and start the binary: `cipherhorizon version` shows the tag, the commit, and the build date.
 8. **Announce**: nothing to do for 0.1.0 beyond the release page; for later releases, link the changelog.

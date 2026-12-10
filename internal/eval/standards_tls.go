@@ -3,6 +3,7 @@ package eval
 import (
 	"crypto/rsa"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -432,7 +433,7 @@ var bsiTR021022 = Standard{
 			}
 			var bad []string
 			for _, s := range acc {
-				if !contains(bsiSchemes13, s) {
+				if !slices.Contains(bsiSchemes13, s) {
 					bad = append(bad, s)
 				}
 			}

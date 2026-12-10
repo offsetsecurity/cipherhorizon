@@ -53,6 +53,14 @@ export function clear(el) {
   return el;
 }
 
+/** Replaces el's children by h()'s rules: null, undefined and false are skipped, arrays flattened.
+ *  The DOM's own append and replaceChildren would write "null" on the page instead. */
+export function fill(el, ...children) {
+  clear(el);
+  append(el, children);
+  return el;
+}
+
 // ---- formatting ---------------------------------------------------------------------------
 
 export function relTime(iso) {
