@@ -51,10 +51,8 @@ These are deliberate for a self-hosted, single-team tool, and are stated so nobo
   turned on in Settings, which creates the first administrator, or forced with `--sign-in on` (`--sign-in off`
   forces it off). A database that already has accounts keeps sign-in on after an upgrade. A server listening
   beyond loopback with sign-in off refuses to start unless `--open-network` says it is meant to be open, and
-  Settings cannot turn sign-in off on such a server. The container image (after 0.10.0) and the Quadlet unit
-  listen on 0.0.0.0 inside the container, where other containers on the same network reach them, so they
-  start with `--sign-in on`. While sign-in is off, anyone who reaches the server has every right, including
-  scanning through it.
+  Settings cannot turn sign-in off on such a server. While sign-in is off, anyone who reaches the server has
+  every right, including scanning through it.
 - **Turning sign-in off** takes an administrator signed in with their own account, who types their password
   again. It ends every session, and while it is off a leftover session cookie grants nothing different: everyone
   is the same anonymous operator. Accounts are kept but frozen (they cannot be added, changed or removed, so

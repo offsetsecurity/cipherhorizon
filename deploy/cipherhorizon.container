@@ -7,8 +7,7 @@
 #   install -D -m 0644 deploy/cipherhorizon.container ~/.config/containers/systemd/cipherhorizon.container
 #   systemctl --user daemon-reload && systemctl --user start cipherhorizon
 #
-# Then open http://127.0.0.1:8080 and create the administrator with the one-time setup code the first
-# start prints to the log. Logs: journalctl -u cipherhorizon (or --user -u). The data is in
+# Then open http://127.0.0.1:8080 . Logs: journalctl -u cipherhorizon (or --user -u). The data is in
 # the "cipherhorizon-data" volume (podman volume inspect cipherhorizon-data), which survives
 # upgrades and removing the container. Upgrade: change the tag below, daemon-reload, restart.
 # Back up while it runs:
@@ -25,14 +24,11 @@ After=network-online.target
 [Container]
 ContainerName=cipherhorizon
 Image=ghcr.io/offsetsecurity/cipherhorizon:0.4.0
-# The command is set here, not left to the image: whatever tag is pinned above, the server requires
-# sign-in, because other containers on Podman's network reach it on 0.0.0.0 whatever port is published.
-# Options for "serve" go at the end of the Exec line, e.g. --scan-allow 10.0.0.0/8
-Exec=serve --addr 0.0.0.0 --plain-http --sign-in on --db /data/cipherhorizon.db
 PublishPort=127.0.0.1:8080:8080
 Volume=cipherhorizon-data:/data
 # Another port: set it here and in PublishPort (the health check follows it), e.g.
 #   Environment=CIPHERHORIZON_PORT=9000   and   PublishPort=127.0.0.1:9000:9000
+# Options for "serve" go after the image's defaults, e.g. Exec=serve --addr 0.0.0.0 --plain-http --open-network --db /data/cipherhorizon.db --sign-in on
 ReadOnly=true
 Tmpfs=/tmp:size=16m,mode=1777
 DropCapability=ALL

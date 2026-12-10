@@ -18,21 +18,6 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - `GET /api/v1/systems/{id}/observations` returns at most 1,000 rows per request. When more exist, the
   `X-Next-After` header gives the id to pass as `after=` for the next page; `limit=` asks for fewer.
 
-### Security
-
-- **The container image requires sign-in.** Its command passed `--open-network`, so a container started with
-  the defaults and no `CIPHERHORIZON_TOKEN` was an administrator server, open to anyone, on 0.0.0.0. Publishing
-  the port on loopback did not protect it: other containers on the same network, and every process on the host,
-  reach the container's own address. The image now starts with `--sign-in on`: the first start prints a
-  one-time setup code to `docker logs`, and Settings cannot turn sign-in off. The Podman Quadlet unit now sets
-  the same command itself (`Exec=`), so it requires sign-in whatever image tag it pins.
-
-### Upgrade notes
-
-- A container that ran with sign-in off and has no account asks for one after the upgrade: `docker logs` (or
-  `journalctl -u cipherhorizon` for the Quadlet unit) shows the setup code. To run it open on purpose, give the
-  image a command with `--open-network` in place of `--sign-in on`.
-
 ## [0.10.0] - 2026-11-18
 
 ### Added

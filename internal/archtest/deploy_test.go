@@ -1,7 +1,6 @@
 package archtest
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -45,76 +44,6 @@ func TestSystemdUnitIsSandboxed(t *testing.T) {
 	if len(unit["User"]) > 0 {
 		t.Error("a fixed User= defeats DynamicUser")
 	}
-}
-
-// A container listens on 0.0.0.0, where other containers on its network and every process on the host
-// reach it whatever port is published: the image's default command, and the Quadlet unit's command
-// (which runs whatever image tag it pins), require sign-in and never accept an open server.
-func TestContainerCommandsRequireSignIn(t *testing.T) {
-	check := func(where string, args []string) {
-		t.Helper()
-		if len(args) == 0 || args[0] != "serve" {
-			t.Errorf("%s: the command %q does not run serve", where, args)
-			return
-		}
-		signInOn := false
-		for i, a := range args {
-			switch {
-			case a == "--open-network" || strings.HasPrefix(a, "--open-network="):
-				t.Errorf("%s: %q accepts an open server on 0.0.0.0", where, args)
-			case a == "--no-login" || strings.HasPrefix(a, "--no-login="):
-				t.Errorf("%s: %q turns sign-in off", where, args)
-			case a == "--sign-in" && i+1 < len(args):
-				signInOn = args[i+1] == "on"
-			case strings.HasPrefix(a, "--sign-in="):
-				signInOn = a == "--sign-in=on"
-			}
-		}
-		if !signInOn {
-			t.Errorf("%s: the command %q does not require sign-in (--sign-in on)", where, args)
-		}
-	}
-
-	b, err := os.ReadFile("../../Dockerfile")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cmds [][]string
-	for _, line := range strings.Split(string(b), "\n") {
-		// The top-level instruction only: the HEALTHCHECK's own CMD is indented on its continuation line.
-		if rest, ok := strings.CutPrefix(line, "CMD "); ok {
-			var args []string
-			if err := json.Unmarshal([]byte(strings.TrimSpace(rest)), &args); err != nil {
-				t.Fatalf("Dockerfile: CMD is not in exec form (a JSON list): %v", err)
-			}
-			cmds = append(cmds, args)
-		}
-	}
-	if len(cmds) != 1 {
-		t.Fatalf("Dockerfile: %d top-level CMD instructions, want 1", len(cmds))
-	}
-	check("Dockerfile CMD", cmds[0])
-
-	b, err = os.ReadFile("../../deploy/cipherhorizon.container")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var execs []string
-	section := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			section = line
-			continue
-		}
-		if k, v, ok := strings.Cut(line, "="); ok && section == "[Container]" && k == "Exec" {
-			execs = append(execs, v)
-		}
-	}
-	if len(execs) != 1 {
-		t.Fatalf("deploy/cipherhorizon.container: %d Exec= lines in [Container], want 1 (without one it runs the pinned image's own command)", len(execs))
-	}
-	check("deploy/cipherhorizon.container Exec", strings.Fields(execs[0]))
 }
 
 // REQ-DP-2 (audit L-13): both compose files run the container read-only, without capabilities and

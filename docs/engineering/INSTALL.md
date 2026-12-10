@@ -15,8 +15,7 @@ check them first ([DISTRIBUTION.md](DISTRIBUTION.md#verifying-a-download)).
 | Just trying it | the binary, `cipherhorizon serve` | you, in a terminal | your per-user folder (below) |
 
 Every option listens on `127.0.0.1:8080` and has sign-in off until you turn it on, so only the machine
-itself can reach it. The containers are the exception: they require sign-in from the first start
-([below](#containers-docker-and-podman)). To share it, turn sign-in on and serve HTTPS (or put it behind a TLS proxy): see
+itself can reach it. To share it, turn sign-in on and serve HTTPS (or put it behind a TLS proxy): see
 [Sharing it](#sharing-it-with-other-machines).
 
 ### Choosing the port
@@ -137,14 +136,6 @@ commands.
 
 On Linux servers with Podman, run it under systemd with the Quadlet unit
 [deploy/cipherhorizon.container](../../deploy/cipherhorizon.container) (its header lists the commands).
-
-**Sign-in is required.** Inside a container the server listens on 0.0.0.0, where other containers on the
-same network and every process on the host can reach it whatever port is published. So images after 0.10.0,
-Compose and the Quadlet unit (whatever image tag it pins) start with `--sign-in on`: the first start prints a
-one-time setup code for the administrator (`docker logs cipherhorizon`, `docker compose logs cipherhorizon`
-or `journalctl -u cipherhorizon`), and Settings cannot turn sign-in off. Images 0.10.0 and earlier, run with
-their own command as above, start with sign-in off: add
-`serve --addr 0.0.0.0 --plain-http --sign-in on --db /data/cipherhorizon.db` after the image name.
 
 **Podman on Windows and macOS: keep the machine rootless** (Podman's default). The containers run inside
 a Linux VM. A *rootful* machine publishes ports with firewall rules inside the VM, which the Windows
