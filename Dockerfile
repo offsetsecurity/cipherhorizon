@@ -46,14 +46,15 @@ WORKDIR /data
 # The port is CIPHERHORIZON_PORT (serve and healthcheck both read it); 8080 unless set.
 ENV CIPHERHORIZON_PORT=8080
 EXPOSE 8080
-# Sign-in is off by default, as everywhere (turn it on in Settings, or run with --sign-in on, which
-# prints a one-time setup code to `docker logs`). Inside a container the server must listen on
-# 0.0.0.0, so --open-network says that is intended: publish the port on the host's loopback only
-# (-p 127.0.0.1:8080:8080, as docker-compose.yml does), or turn sign-in on before exposing it.
+# Inside a container the server must listen on 0.0.0.0, where other containers on the same network and
+# every process on the host reach it whatever port is published, so the image requires sign-in: the
+# first start prints a one-time setup code for the administrator to `docker logs`, and Settings cannot
+# turn sign-in off. Publish the port on the host's loopback only (-p 127.0.0.1:8080:8080, as
+# docker-compose.yml does). The automation token (CIPHERHORIZON_TOKEN) works as well as sign-in.
 # --plain-http is right for that, or behind a TLS-terminating proxy; to serve HTTPS directly, mount a
 # certificate and override CMD with --tls-cert/--tls-key instead.
 ENTRYPOINT ["/cipherhorizon"]
-CMD ["serve", "--addr", "0.0.0.0", "--plain-http", "--open-network", "--db", "/data/cipherhorizon.db"]
+CMD ["serve", "--addr", "0.0.0.0", "--plain-http", "--sign-in", "on", "--db", "/data/cipherhorizon.db"]
 # The base image has no shell, curl or wget, so the binary checks its own /api/v1/health.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
   CMD ["/cipherhorizon", "healthcheck"]

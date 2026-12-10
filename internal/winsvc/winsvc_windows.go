@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -159,7 +161,8 @@ func Remove(name string) error {
 type Status struct {
 	State   string // running, stopped, starting, stopping, …
 	Running bool
-	Command string // the command line the service manager runs
+	Command string   // the command line the service manager runs
+	Args    []string // Command split into the program and its arguments
 }
 
 // Query reads the service's state and command line with the least access, so it needs no
@@ -181,9 +184,138 @@ func Query(name string) (Status, error) {
 		return Status{}, err
 	}
 	cfg, _ := s.Config()
+	args, _ := windows.DecomposeCommandLine(cfg.BinaryPathName)
 	state := map[svc.State]string{svc.Stopped: "stopped", svc.StartPending: "starting", svc.StopPending: "stopping",
 		svc.Running: "running", svc.ContinuePending: "resuming", svc.PausePending: "pausing", svc.Paused: "paused"}[st.State]
-	return Status{State: state, Running: st.State == svc.Running, Command: cfg.BinaryPathName}, nil
+	return Status{State: state, Running: st.State == svc.Running, Command: cfg.BinaryPathName, Args: args}, nil
+}
+
+// CommandLine joins a program and its arguments into a command line, quoted the way the service
+// manager splits it.
+func CommandLine(args []string) string { return windows.ComposeCommandLine(args) }
+
+// SetArgs changes the arguments the service manager starts the service with, keeping its program
+// and the rest of its configuration.
+func SetArgs(name string, args []string) error {
+	m, s, err := open(name)
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect() //nolint:errcheck // nothing to do on failure
+	defer s.Close()      //nolint:errcheck // nothing to do on failure
+	cfg, err := s.Config()
+	if err != nil {
+		return err
+	}
+	old, err := windows.DecomposeCommandLine(cfg.BinaryPathName)
+	if err != nil {
+		return err
+	}
+	if len(old) == 0 {
+		return errors.New("the service has no command line")
+	}
+	cmd, err := windows.UTF16PtrFromString(CommandLine(append([]string{old[0]}, args...)))
+	if err != nil {
+		return err
+	}
+	return windows.ChangeServiceConfig(s.Handle, windows.SERVICE_NO_CHANGE, windows.SERVICE_NO_CHANGE, windows.SERVICE_NO_CHANGE,
+		cmd, nil, nil, nil, nil, nil, nil)
+}
+
+// A service's secrets live in the Secrets subkey of its registry key, never in its arguments: the
+// service's own key, command line included, is readable by every local user (sc qc, regedit).
+const (
+	servicesKey      = `SYSTEM\CurrentControlSet\Services\`
+	secretsKey       = "Secrets"
+	regCreatedNewKey = 1 // REG_CREATED_NEW_KEY
+)
+
+var procRegCreateKeyExW = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
+
+// SetSecret stores value as the string name in the service's Secrets key, replacing the key and
+// anything in it. The key is deleted and created anew with the protected DACL in sddl in the same
+// call that creates it, so no handle opened under any other permissions can read the value.
+func SetSecret(service, name, value, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return err
+	}
+	parent, err := openServiceKey(service)
+	if err != nil {
+		return err
+	}
+	defer parent.Close() //nolint:errcheck // nothing to do on failure
+	if err := deleteSecrets(parent); err != nil {
+		return err
+	}
+	sub, err := windows.UTF16PtrFromString(secretsKey)
+	if err != nil {
+		return err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	var h windows.Handle
+	var disposition uint32
+	r, _, _ := procRegCreateKeyExW.Call(uintptr(parent), uintptr(unsafe.Pointer(sub)), 0, 0, 0, uintptr(registry.SET_VALUE), uintptr(unsafe.Pointer(&sa)), uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(&disposition))) //nolint:gosec // audited: a NUL-terminated name we own, our own security attributes, OS out-parameters
+	if r != 0 {
+		return needAdmin(windows.Errno(r))
+	}
+	k := registry.Key(h)
+	defer k.Close() //nolint:errcheck // nothing to do on failure
+	if disposition != regCreatedNewKey {
+		return errors.New("the service's Secrets key was created again by another program while it was being replaced")
+	}
+	return k.SetStringValue(name, value)
+}
+
+// Secret reads the string name from the service's Secrets key: "" when there is none. The account
+// the service runs as needs read access in SetSecret's sddl.
+func Secret(service, name string) (string, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, servicesKey+service+`\`+secretsKey, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer k.Close() //nolint:errcheck // read only
+	v, _, err := k.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	return v, err
+}
+
+// DeleteSecrets removes the service's Secrets key, if it has one.
+func DeleteSecrets(service string) error {
+	parent, err := openServiceKey(service)
+	if err != nil {
+		return err
+	}
+	defer parent.Close() //nolint:errcheck // nothing to do on failure
+	return deleteSecrets(parent)
+}
+
+func openServiceKey(service string) (registry.Key, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, servicesKey+service, registry.CREATE_SUB_KEY)
+	if errors.Is(err, registry.ErrNotExist) {
+		return 0, ErrNotInstalled
+	}
+	return k, needAdmin(err)
+}
+
+func deleteSecrets(parent registry.Key) error {
+	if err := registry.DeleteKey(parent, secretsKey); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return needAdmin(err)
+	}
+	return nil
+}
+
+func needAdmin(err error) error {
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return ErrNeedAdmin
+	}
+	return err
 }
 
 // IsService reports whether the service manager started this process.

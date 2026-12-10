@@ -2,14 +2,15 @@
 # http://127.0.0.1:8080 and scan. On Windows and macOS, Podman must run rootless (its default) for
 # the port to reach the host: see docs/engineering/INSTALL.md.
 #
-# Sign-in is off until you turn it on (Settings in the interface). The port is published on this
-# host's loopback only, so only this machine can reach the server while it is open.
+# Sign-in is required from the first start (the image's command says --sign-in on): create the
+# administrator with the one-time setup code that `docker compose logs cipherhorizon` shows. The port is
+# published on this host's loopback only.
 #
 # Builds the image from this checkout. To run a release instead, replace `build: .` below with
 # `image: ghcr.io/offsetsecurity/cipherhorizon:<version>` (pin an exact version; there is no "latest" before 1.0).
 #
 # To reach it from other machines, use deploy/compose-caddy.yml (automatic HTTPS for a real host name,
-# sign-in always on), or turn sign-in on and serve HTTPS with --tls-cert/--tls-key. Never plain HTTP
+# sign-in always on), or serve HTTPS with --tls-cert/--tls-key. Never plain HTTP
 # across a network.
 #
 # Scripts and CI can call the API with an automation token instead of a session. Optional: put one

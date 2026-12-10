@@ -33,6 +33,19 @@ func TestShellEngineIsHardened(t *testing.T) {
 	if f, loop, on := strings.Index(capFile, "set -f"), strings.Index(capFile, `for nm in $(`), strings.Index(capFile, "set +f"); f < 0 || f > loop || on < loop {
 		t.Error("sh: the names loop in cap_file must run with globbing off (set -f … set +f)")
 	}
+	// A query runs from /, not from the folder the script was started in (run as root, python3
+	// would import an ssl.py left there and go would follow a go.mod there), and python3 runs isolated.
+	start = strings.Index(body, "cap_query() {")
+	if start < 0 {
+		t.Fatal("sh: cap_query is gone")
+	}
+	capQuery, _, _ := strings.Cut(body[start:], "\n}\n")
+	if cd, run := strings.Index(capQuery, "cd / || exit 1"), strings.Index(capQuery, `sh -c "$cmd"`); cd < 0 || run < 0 || cd > run {
+		t.Error("sh: cap_query must cd / before it runs a query")
+	}
+	if !strings.Contains(body, `python.ssl) tool=python3; cmd="python3 -I -c `) {
+		t.Error("sh: the python.ssl query must run python3 with -I (no working directory on sys.path)")
+	}
 
 	ps, err := Engine("cipherhorizon-inventory.ps1")
 	if err != nil {

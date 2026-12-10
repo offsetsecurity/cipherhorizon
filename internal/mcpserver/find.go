@@ -108,6 +108,10 @@ func (s *Server) domainFind(ctx context.Context, _ *mcp.CallToolRequest, in Find
 	if f.Dial != nil {
 		dial = f.Dial
 	}
+	if err := acquire(ctx, s.finds); err != nil {
+		return failf[FindResult]("%v", err)
+	}
+	defer func() { <-s.finds }()
 	timeout := f.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Minute

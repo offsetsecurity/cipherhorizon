@@ -83,7 +83,7 @@ query_def() { # sets tool (what must be installed) and cmd (the fixed command li
     ssh.host-keys) tool=ssh-keygen; cmd='for f in /etc/ssh/ssh_host_*_key.pub; do [ -f "$f" ] && ssh-keygen -lf "$f" 2>/dev/null; done' ;;
     crypto-policies) tool=update-crypto-policies; cmd='update-crypto-policies --show 2>/dev/null; fips-mode-setup --check 2>/dev/null' ;;
     java.version) tool=java; cmd='java -version 2>&1; readlink -f "$(command -v java)"' ;;
-    python.ssl) tool=python3; cmd="python3 -c 'import ssl,sys;print(\"python\",sys.version.split()[0],ssl.OPENSSL_VERSION)'" ;;
+    python.ssl) tool=python3; cmd="python3 -I -c 'import ssl,sys;print(\"python\",sys.version.split()[0],ssl.OPENSSL_VERSION)'" ;;
     node.versions) tool=node; cmd="node -p 'process.versions.node+\" openssl \"+process.versions.openssl'" ;;
     go.version) tool=go; cmd='go version' ;;
     ruby.openssl) tool=ruby; cmd="ruby -ropenssl -e 'puts \"ruby #{RUBY_VERSION} #{OpenSSL::OPENSSL_LIBRARY_VERSION}\"'" ;;
@@ -193,7 +193,13 @@ cap_query() { # query, match, max
   if ! have "$tool"; then
     printf 'skip\t%s\t%s is not installed\n' "$id" "$tool"; return
   fi
-  if have timeout; then timeout -k 5 20 sh -c "$cmd" 2>/dev/null; else sh -c "$cmd" 2>/dev/null; fi | emit_lines query "$p_query"
+  # The query runs from /, never from the folder the script was started in: a tool that reads files
+  # from its working directory (python3 imports an ssl.py found there, go follows a go.mod or go.work)
+  # must not pick up one that another local user left in that folder. python3 also runs isolated (-I).
+  (
+    cd / || exit 1
+    if have timeout; then timeout -k 5 20 sh -c "$cmd" 2>/dev/null; else sh -c "$cmd" 2>/dev/null; fi
+  ) | emit_lines query "$p_query"
 }
 
 cap_listeners() { # max

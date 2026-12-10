@@ -2,8 +2,10 @@ package pki_test
 
 import (
 	"crypto/elliptic"
+	"crypto/x509"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/offsetsecurity/cipherhorizon/internal/pki"
 	"github.com/offsetsecurity/cipherhorizon/internal/pki/pkitest"
@@ -121,6 +123,59 @@ func TestPathsFollowsCrossSigns(t *testing.T) {
 	// A root nothing chains to gives no path.
 	if p := pki.Paths(s, store(t, "Else", true, rootOf(pkitest.NewRoot(t, "Else", pkitest.CAOpts{})))); len(p) != 0 {
 		t.Errorf("paths to an unrelated root: %d", len(p))
+	}
+}
+
+// TestPathsBoundedOnCrossSignedClique: a server sends a leaf and fifteen CA certificates with one
+// name and one key, each a different serial, so every one issues every other. Path building must
+// stay bounded (each signature checked once, a cap on the certificates visited) instead of walking
+// every ordering of them, and a real path through them is still found.
+func TestPathsBoundedOnCrossSignedClique(t *testing.T) {
+	x := pkitest.NewRoot(t, "X", pkitest.CAOpts{})
+	leaf := x.Leaf(t, pkitest.LeafOpts{})
+	clique := func(n int) []*x509.Certificate {
+		out := []*x509.Certificate{leaf}
+		for range n {
+			out = append(out, x.CrossSign(t, x, pkitest.CAOpts{}))
+		}
+		return out
+	}
+	within := func(what string, f func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { defer close(done); f() }()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s: path building over the clique did not finish", what)
+		}
+	}
+	dl := pki.NewDistrust()
+	dl.Add(emudhraG3C, nil, compromised) // any entry, so Validate falls back to Paths
+
+	// No root above the clique: nothing to find, and Validate returns.
+	s := analyze(t, clique(pki.MaxServedCerts-1)...)
+	st := store(t, "S", true, rootOf(pkitest.NewRoot(t, "Root", pkitest.CAOpts{})))
+	var r pki.StoreResult
+	within("no root", func() { r = pki.Validate(s, st, epoch, nil, dl) })
+	if r.Trusted || len(r.Path) != 0 || len(r.Listed) != 0 || r.Distrust != "" {
+		t.Errorf("no root: %+v", r)
+	}
+
+	// A root cross-signed the clique's key: the path through that cross-sign is found.
+	root := pkitest.NewRoot(t, "Root", pkitest.CAOpts{})
+	viaRoot := root.CrossSign(t, x, pkitest.CAOpts{})
+	s = analyze(t, append(clique(pki.MaxServedCerts-2), viaRoot)...)
+	st = store(t, "S", true, rootOf(root))
+	var paths [][]*x509.Certificate
+	within("via a root", func() { paths = pki.Paths(s, st) })
+	if len(paths) == 0 {
+		t.Fatal("via a root: no path found")
+	}
+	for _, p := range paths {
+		if n := len(p); n < 3 || n > 8 || !p[n-1].Equal(root.Cert) || !p[n-2].Equal(viaRoot) {
+			t.Errorf("via a root: path of %d certificates does not end cross-sign, root", n)
+		}
 	}
 }
 

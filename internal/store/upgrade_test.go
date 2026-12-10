@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -261,6 +262,51 @@ func TestRestore(t *testing.T) {
 	if len(as) != 1 || as[0].Name != "kept" {
 		t.Errorf("after restore: %d assets (%v), want only the one in the backup", len(as), as)
 	}
+}
+
+// The database's folder may belong to the service account while root restores into it: the backup
+// is copied into a new file of the restore's own, never through a name planted beside the database.
+func TestRestoreDoesNotWriteThroughAPlantedName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ch.db")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bak := filepath.Join(dir, "backup.db")
+	if err := s.BackupTo(bak); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	planted := path + ".restoring" // the name the restore used to write through
+	if err := os.WriteFile(planted, []byte("planted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Restore(path, bak); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(planted); err != nil || string(b) != "planted" {
+		t.Errorf("the planted file was written through or moved: %q, %v", b, err)
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.Mode().IsRegular() {
+		t.Errorf("the restored database is not a regular file: %v", fi.Mode())
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("the restored database has mode %o, want 600", fi.Mode().Perm())
+	}
+	if left, _ := filepath.Glob(path + ".restoring-*"); len(left) != 0 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+	s, err = store.Open(path)
+	if err != nil {
+		t.Fatalf("opening the restored database: %v", err)
+	}
+	_ = s.Close()
 }
 
 // ---- helpers -------------------------------------------------------------------------------------

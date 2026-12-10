@@ -72,7 +72,8 @@ cipherhorizon serve
 ```
 
 Sign-in is off until you want it: turn it on in **Settings** to give a team accounts and roles, or start with
-`--sign-in on`. Another port: `cipherhorizon serve --port 9000` or `CIPHERHORIZON_PORT=9000`. Each OS, where the data
+`--sign-in on`. Container images after 0.10.0 require it from the first start: `docker logs cipherhorizon` shows
+the one-time setup code for the administrator. Another port: `cipherhorizon serve --port 9000` or `CIPHERHORIZON_PORT=9000`. Each OS, where the data
 lives, backup, upgrade and removal: [docs/engineering/INSTALL.md](docs/engineering/INSTALL.md).
 
 From the command line, no server needed:

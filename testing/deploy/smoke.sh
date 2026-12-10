@@ -2,8 +2,9 @@
 # Container smoke test (PRD-007 REQ-DP-1, REQ-DP-2): builds the image and runs it the way
 # docker-compose.yml does (read-only, no capabilities, no new privileges), then walks a first install:
 #
-#   1. the container becomes healthy and, with sign-in off by default, answers without an account;
-#   2. sign-in is turned on in Settings, which creates the administrator; then anonymous requests fail;
+#   1. the container becomes healthy and, with sign-in required by default, refuses anonymous requests;
+#   2. its log prints the one-time setup code, which creates the administrator; Settings cannot turn
+#      sign-in off;
 #   3. `db backup` writes a copy that opens;
 #   4. a second container serves HTTPS with a mounted certificate and --sign-in on: its log prints the
 #      one-time setup code, and the image's own CLI scans it (the product passes its own scan:
@@ -69,15 +70,20 @@ done
 [ "$st" = healthy ] && ok "the container's health check reports healthy" || bad "health status is '$st'"
 
 s=$(curl -s -o /dev/null -w '%{http_code}' "$base/api/v1/assets")
-[ "$s" = 200 ] && ok "sign-in is off by default: the API answers without an account" || bad "a default container asked for credentials: $s"
+[ "$s" = 401 ] && ok "sign-in is required by default: the API refuses without an account (401)" || bad "a default container answered without credentials: $s"
+code=$($ENGINE logs "$NAME" 2>&1 | grep -A3 'one-time setup code' | grep -Eo '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' | head -1 || true)
+[ -n "$code" ] && ok "the first start prints the setup code to the container log" || bad "no setup code in the log"
 jar="$WORK/cookies"
-s=$(curl -s -o "$WORK/setup.json" -w '%{http_code}' -c "$jar" -X PUT -H 'Content-Type: application/json' -H 'X-Requested-With: cipherhorizon' \
-  -d '{"enabled":true,"username":"admin","password":"smoke test pass phrase"}' "$base/api/v1/settings/sign-in")
-[ "$s" = 200 ] && ok "Settings turns sign-in on and creates the administrator" || bad "turning sign-in on answered $s: $(cat "$WORK/setup.json")"
+s=$(curl -s -o "$WORK/setup.json" -w '%{http_code}' -c "$jar" -H 'Content-Type: application/json' -H 'X-Requested-With: cipherhorizon' \
+  -d "{\"code\":\"$code\",\"username\":\"admin\",\"password\":\"smoke test pass phrase\"}" "$base/api/v1/auth/setup")
+[ "$s" = 201 ] && ok "the administrator is created with the code" || bad "setup answered $s: $(cat "$WORK/setup.json")"
 s=$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "$base/api/v1/about")
 [ "$s" = 200 ] && ok "the new session works" || bad "a signed-in request answered $s"
 s=$(curl -s -o /dev/null -w '%{http_code}' "$base/api/v1/about")
-[ "$s" = 401 ] && ok "without a session the API now refuses (401)" || bad "unauthenticated about answered $s"
+[ "$s" = 401 ] && ok "without a session the API refuses (401)" || bad "unauthenticated about answered $s"
+s=$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -X PUT -H 'Content-Type: application/json' -H 'X-Requested-With: cipherhorizon' \
+  -d '{"enabled":false,"password":"smoke test pass phrase"}' "$base/api/v1/settings/sign-in")
+[ "$s" = 409 ] && ok "Settings cannot turn sign-in off: the image's command requires it" || bad "turning sign-in off answered $s"
 $ENGINE exec "$NAME" /cipherhorizon healthcheck >/dev/null 2>&1 && ok "healthcheck inside the read-only container" || bad "healthcheck failed inside"
 
 echo "== backup while it runs"

@@ -30,8 +30,19 @@ const (
 	// Protected DACL, inherited by everything below: SYSTEM and Administrators full control,
 	// LocalService modify (read, write, create, delete its own files), nobody else.
 	serviceDataSDDL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)"
-	serviceLogLimit = 10 << 20
+	// The automation token (--token) is kept in the service's Secrets registry key, under this
+	// protected DACL: SYSTEM and Administrators full control, LocalService read, nobody else. Never
+	// in the service's command line, which every local user can read.
+	serviceKeySDDL   = "D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;LS)"
+	serviceTokenName = "Token"
+	serviceLogLimit  = 10 << 20
 )
+
+// serviceTokenExposed is said when the service's command line still holds an automation token, as
+// earlier versions put it there.
+const serviceTokenExposed = "the automation token is in the service's command line, where any local user can read it. " +
+	"As administrator, run cipherhorizon service stop, then cipherhorizon service start, to move it; " +
+	"then replace it (uninstall, then install with a new --token), since it was readable until then"
 
 func serviceDirs() (programDir, dataDir string) {
 	pf := os.Getenv("ProgramFiles")
@@ -62,6 +73,9 @@ func serviceCmd(_ context.Context, args []string, env Env) int {
 	case "start":
 		return serviceStart(env)
 	case "stop":
+		if err := moveServiceToken(env); err != nil {
+			return serviceFail(env, "stopping", err)
+		}
 		if err := winsvc.Stop(serviceName, 20*time.Second); err != nil {
 			return serviceFail(env, "stopping", err)
 		}
@@ -81,6 +95,7 @@ const serviceUsage = `usage: cipherhorizon service <command>
 
   install [serve options]   install and start the Windows service (run as administrator). Options are
                             passed to "serve", e.g.  --sign-in on  or  --addr 0.0.0.0:8443 --tls-cert C:\certs\ch.pem --tls-key C:\certs\ch.key
+                            (--token is kept in the registry, readable only by the service and administrators)
   status                    is it installed and running; where its data and log are
   start | stop              start or stop it
   uninstall                 stop and remove it (the database is kept)
@@ -106,6 +121,7 @@ func serviceInstall(serveArgs []string, env Env) int {
 			return fatalf(env, "the service keeps its database in ProgramData; leave out --db")
 		}
 	}
+	serveArgs, token, _ := splitServiceToken(serveArgs, nil)
 	if st, err := winsvc.Query(serviceName); err == nil {
 		return fatalf(env, "the %s service is already installed (%s); cipherhorizon service uninstall first, to change its options", serviceName, st.State)
 	}
@@ -131,6 +147,10 @@ func serviceInstall(serveArgs []string, env Env) int {
 	if err != nil {
 		return serviceFail(env, "creating the service", err)
 	}
+	if err := storeServiceToken(token); err != nil {
+		_ = winsvc.Remove(serviceName)
+		return serviceFail(env, "storing the automation token", err)
+	}
 	_, _ = fmt.Fprintf(env.Stdout, "installed the %s service: program %s, data %s\n", serviceName, exe, dataDir)
 	if err := winsvc.Start(serviceName, 15*time.Second); err != nil {
 		return serviceFail(env, "starting the service", err)
@@ -138,6 +158,69 @@ func serviceInstall(serveArgs []string, env Env) int {
 	_, _ = fmt.Fprintf(env.Stdout, "it is running and starts with Windows. Open %s\n", serviceURL(serveArgs))
 	_, _ = fmt.Fprintf(env.Stdout, "log: %s   status: cipherhorizon service status\n", serviceLogPath(dataDir))
 	return ExitOK
+}
+
+// splitServiceToken takes each --token option out of serve options, in every form serve accepts
+// ("--token v", "-token v", "--token=v", "-token=v"), putting replacement in its place. It returns
+// the token serve would use (the last one given) and whether there was one. After "--" nothing is
+// an option to serve, so the rest is kept as it is.
+func splitServiceToken(args, replacement []string) (rest []string, token string, found bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return append(rest, args[i:]...), token, found
+		case (a == "--token" || a == "-token") && i+1 < len(args):
+			token, found = args[i+1], true
+			i++
+		case strings.HasPrefix(a, "--token=") || strings.HasPrefix(a, "-token="):
+			token, found = a[strings.IndexByte(a, '=')+1:], true
+		default:
+			rest = append(rest, a)
+			continue
+		}
+		rest = append(rest, replacement...)
+	}
+	return rest, token, found
+}
+
+// storeServiceToken keeps the service's automation token in its Secrets registry key, readable
+// only as serviceKeySDDL allows, or removes it when there is none.
+func storeServiceToken(token string) error {
+	if token == "" {
+		return winsvc.DeleteSecrets(serviceName)
+	}
+	return winsvc.SetSecret(serviceName, serviceTokenName, token, serviceKeySDDL)
+}
+
+// moveServiceToken moves an automation token that an earlier version put in the service's
+// command line into its Secrets registry key. "service stop" and "service start" call it, so the
+// documented upgrade (stop, copy the program, start) moves it. Only needing an administrator is
+// returned, as stop and start need one too; any other failure is reported and leaves the token
+// where it was.
+func moveServiceToken(env Env) error {
+	st, err := winsvc.Query(serviceName)
+	if err != nil || len(st.Args) == 0 {
+		return nil // stop or start says what is wrong
+	}
+	rest, token, found := splitServiceToken(st.Args[1:], nil)
+	if !found {
+		return nil
+	}
+	if err = storeServiceToken(token); err == nil {
+		err = winsvc.SetArgs(serviceName, rest)
+	}
+	switch {
+	case errors.Is(err, winsvc.ErrNeedAdmin):
+		return err
+	case err != nil:
+		_, _ = fmt.Fprintf(env.Stderr, "moving the automation token: %v; %s\n", err, serviceTokenExposed)
+	default:
+		_, _ = fmt.Fprintln(env.Stdout, "moved the automation token out of the service's command line, where any local user could read it, "+
+			"into the registry, where only the service and administrators can. Replace it (uninstall, then install with a new --token), "+
+			"since it was readable until now")
+	}
+	return nil
 }
 
 // installProgram copies this executable into programDir (unless it already runs from there)
@@ -216,6 +299,9 @@ func serviceURL(serveArgs []string) string {
 }
 
 func serviceStart(env Env) int {
+	if err := moveServiceToken(env); err != nil {
+		return serviceFail(env, "starting", err)
+	}
 	if err := winsvc.Start(serviceName, 15*time.Second); err != nil {
 		return serviceFail(env, "starting", err)
 	}
@@ -227,6 +313,7 @@ func serviceUninstall(env Env) int {
 	if err := winsvc.Remove(serviceName); err != nil {
 		return serviceFail(env, "removing the service", err)
 	}
+	_ = winsvc.DeleteSecrets(serviceName) // usually already gone with the service's key
 	programDir, dataDir := serviceDirs()
 	_ = os.Remove(filepath.Join(programDir, "cipherhorizon.exe")) // fails harmlessly if this is the running copy
 	_ = os.Remove(programDir)
@@ -244,8 +331,18 @@ func serviceStatus(env Env) int {
 		return fatalf(env, "querying the service: %v", err)
 	}
 	_, dataDir := serviceDirs()
+	command, exposed := st.Command, false
+	if len(st.Args) > 0 {
+		var shown []string
+		if shown, _, exposed = splitServiceToken(st.Args[1:], []string{"--token=(hidden)"}); exposed {
+			command = winsvc.CommandLine(append([]string{st.Args[0]}, shown...))
+		}
+	}
 	_, _ = fmt.Fprintf(env.Stdout, "%s: %s\n  command  %s\n  data     %s\n  log      %s\n", serviceName, st.State,
-		st.Command, dataDir, serviceLogPath(dataDir))
+		command, dataDir, serviceLogPath(dataDir))
+	if exposed {
+		_, _ = fmt.Fprintf(env.Stdout, "warning: %s\n", serviceTokenExposed)
+	}
 	if !st.Running {
 		return ExitFatal
 	}
@@ -265,7 +362,22 @@ func serviceRun(serveArgs []string, env Env) int {
 	}
 	defer logFile.Close() //nolint:errcheck // exiting
 	env.Stdout, env.Stderr = logFile, logFile
-	code, err := winsvc.Run(serviceName, func(ctx context.Context) int { return serveCmd(ctx, serveArgs, env) })
+	code, err := winsvc.Run(serviceName, func(ctx context.Context) int {
+		if _, _, exposed := splitServiceToken(serveArgs, nil); exposed {
+			_, _ = fmt.Fprintf(logFile, "service: warning: %s\n", serviceTokenExposed)
+		}
+		// The token is handed to serve here, in memory; it is in no command line.
+		token, err := winsvc.Secret(serviceName, serviceTokenName)
+		if err != nil {
+			_, _ = fmt.Fprintf(logFile, "service: reading the automation token: %v\n", err)
+			return ExitFatal
+		}
+		args := serveArgs
+		if token != "" {
+			args = append([]string{"--token=" + token}, serveArgs...)
+		}
+		return serveCmd(ctx, args, env)
+	})
 	if err != nil {
 		_, _ = fmt.Fprintf(logFile, "service: %v\n", err)
 		return ExitFatal

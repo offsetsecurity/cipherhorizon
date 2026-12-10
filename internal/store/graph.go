@@ -644,20 +644,60 @@ type ObservationRow struct {
 	Current    bool              `json:"current"`
 }
 
-// SystemObservations returns the observations of a system: those made through its
-// assets and those from sources assigned to it. Current-only limits it to the latest
-// picture of each source.
-func (s *Store) SystemObservations(systemID int64, currentOnly bool) ([]ObservationRow, error) {
-	q := `SELECT o.id, o.source_id, src.ref_kind, src.class, src.stream, COALESCE(src.asset_id, 0), ?, e.id, e.kind, e.key, e.name, e.attrs_json,
-		o.relation, o.via, o.rung, o.class, o.method, o.quality, o.observed_at, o.attrs_json, src.is_current
-		FROM observations o JOIN sources src ON src.id = o.source_id JOIN entities e ON e.id = o.entity_id
+// MaxObservationPage is the most observations SystemObservationsPage returns at once. A
+// system's observations have no upper bound (every scan, host upload and import adds to
+// them), so they are never read whole.
+const MaxObservationPage = 1000
+
+// observationSelect reads one ObservationRow; its first placeholder is the system id.
+const observationSelect = `SELECT o.id, o.source_id, src.ref_kind, src.class, src.stream, COALESCE(src.asset_id, 0), ?, e.id, e.kind, e.key, e.name, e.attrs_json,
+	o.relation, o.via, o.rung, o.class, o.method, o.quality, o.observed_at, o.attrs_json, src.is_current
+	FROM observations o JOIN sources src ON src.id = o.source_id JOIN entities e ON e.id = o.entity_id`
+
+// SystemObservationsPage returns the observations of a system with an id above after, in id
+// order, at most limit of them (MaxObservationPage when limit is out of range): those made
+// through its assets and those from sources assigned to it. Current-only limits it to the
+// latest picture of each source. next is the after of the following page, or 0 when there is
+// none.
+func (s *Store) SystemObservationsPage(systemID int64, currentOnly bool, after int64, limit int) (page []ObservationRow, next int64, err error) {
+	if limit <= 0 || limit > MaxObservationPage {
+		limit = MaxObservationPage
+	}
+	q := observationSelect + `
 		LEFT JOIN assets a ON a.id = src.asset_id
-		WHERE COALESCE(a.system_id, src.system_id) = ? AND src.status = 'active'`
+		WHERE COALESCE(a.system_id, src.system_id) = ? AND src.status = 'active' AND o.id > ?`
 	if currentOnly {
 		q += ` AND src.is_current = 1`
 	}
-	q += ` ORDER BY o.id`
-	rows, err := s.db.Query(q, systemID, systemID)
+	q += ` ORDER BY o.id LIMIT ?`
+	page, err = s.observationRows(q, systemID, systemID, after, limit+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(page) > limit {
+		page = page[:limit]
+		next = page[limit-1].ID
+	}
+	return page, next, nil
+}
+
+// SystemCurrentEvidence returns, for each entity the current sources of a system observe,
+// its earliest current observation from each class of source, in id order. A summary of a
+// system (its certificates, its M-23-02 export) needs only which entities are observed, by
+// which classes of source, in the order they were first observed; this is one row per entity
+// and source class, so it does not grow when more hosts, uploads or imports repeat what is
+// already known, as the system's observations do.
+func (s *Store) SystemCurrentEvidence(systemID int64) ([]ObservationRow, error) {
+	return s.observationRows(observationSelect+`
+		WHERE o.id IN (SELECT MIN(fo.id) FROM observations fo JOIN sources fs ON fs.id = fo.source_id
+			LEFT JOIN assets fa ON fa.id = fs.asset_id
+			WHERE COALESCE(fa.system_id, fs.system_id) = ? AND fs.status = 'active' AND fs.is_current = 1
+			GROUP BY fo.entity_id, fs.class)
+		ORDER BY o.id`, systemID, systemID)
+}
+
+func (s *Store) observationRows(q string, args ...any) ([]ObservationRow, error) {
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

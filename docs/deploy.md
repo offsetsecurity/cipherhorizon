@@ -6,7 +6,8 @@ on a laptop, as a container, or as a service.
 **Sign-in** is off by default, so one person can scan straight away. Turn it on in **Settings** (which
 creates the first administrator), or start with `--sign-in on`: the log then prints a one-time setup
 code (valid for 24 hours). A server listening beyond loopback must require sign-in, or be started with
-`--open-network` to say it is meant to be open.
+`--open-network` to say it is meant to be open. The container image and the Quadlet unit listen on 0.0.0.0
+inside the container, so they start with `--sign-in on`.
 
 | You want | Use |
 |---|---|
@@ -36,7 +37,7 @@ service it is the same flag.
 
 ```sh
 docker compose up -d
-docker compose logs cipherhorizon    # the start-up log
+docker compose logs cipherhorizon    # the start-up log, with the one-time setup code
 ```
 
 `docker-compose.yml` publishes the port on loopback only and runs the container hardened:

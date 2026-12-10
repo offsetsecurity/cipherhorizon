@@ -301,7 +301,8 @@ func EvaluateWith(rep *tlsprobe.Report, in Input) Evaluation {
 				checks[i].Result = "not-checked"
 			}
 		}
-		// The weak-key checks ran only if the scan tested the keys (a report from 0.8.0 on).
+		// The weak-key checks ran only if the scan tested every served key (a report from 0.8.0
+		// on, unless the scan left some untested).
 		if strings.HasPrefix(checks[i].ID, "KEY.") && checks[i].Result == "not-found" && !keyTestsRan(rep) {
 			checks[i].Result = "not-checked"
 		}
