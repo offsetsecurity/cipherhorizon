@@ -41,14 +41,14 @@ not *Included*. A root program's constraints are kept with the root and applied 
 - Chrome's `sct_not_after`: a leaf is trusted through that root only if it carries an SCT timestamped at or
   before the limit.
 - Name constraints a program applies (for example Mozilla's `*.tr` on one root).
-- Rules on the CA keys of a path, which apply to the whole store rather than one root: Chrome stops trusting chains
-  with an ECDSA P-256 CA key from 2027-03-15. `refdata.ChromeKeyRules` gives it to the Chrome store.
+- Rules on the CA keys of a path, which apply to the whole store rather than one root: Chrome plans to stop trusting
+  chains with an ECDSA P-256 CA key from 2027-03-15. `refdata.ChromeKeyRules` gives it to the Chrome store.
 
 **Root programs' CA-key rules.** None of these is in the CCADB reports, and a refresh of the stores does not touch
 them. Each is a milestone in the policy catalog (`internal/policy/catalog.json`) with its announcement's address and
-what it leaves open, and `refdata.KeyRules` lists them with who applies them: Windows removes ECDSA P-256 roots from
-2027-02-23 (`windows.p256-roots-removed`); Chrome, Microsoft Edge and Apple stop trusting any ECDSA P-256 CA key on a
-chain from 2027-03-15 (`chrome.p256-ca-keys-distrusted`, `edge.p256-ca-keys-distrusted`,
+what it leaves open, and `refdata.KeyRules` lists them with who applies them: Windows plans to remove ECDSA P-256
+roots from 2027-02-23 (`windows.p256-roots-removed`); Chrome, Microsoft Edge and Apple plan to stop trusting any
+ECDSA P-256 CA key on a chain from 2027-03-15 (`chrome.p256-ca-keys-distrusted`, `edge.p256-ca-keys-distrusted`,
 `apple.p256-ca-keys-blocked`). Mozilla's post of 2026-12-03 is catalogued with no milestone: it sets no date. When a
 program changes a date or the scope, change its milestone. A new program's rule is a milestone plus a line in
 `keyRuleMilestones` (`internal/refdata/refdata.go`), and a client profile's `CAKeyProgram` if a simulated client

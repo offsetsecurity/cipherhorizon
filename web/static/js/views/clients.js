@@ -33,7 +33,7 @@ function outcomeBar(sims) {
 
 const shortSuite = (s) => (s || '').replace(/^TLS_/, '').replace(/_WITH_/, ' ').replace(/_/g, '-');
 
-// A root program's dated rule on CA keys (Chrome, Edge, Apple, Windows) that will stop, or may
+// A root program's planned rule on CA keys (Chrome, Edge, Apple, Windows) that is set to stop, or may
 // stop, a client that connects today. at is the evaluation time: the words are the evaluation's.
 // "will": the rule covers every chain the server gives named clients; "may": only some of them, and
 // which one the client gets is the server's choice.
@@ -47,7 +47,7 @@ function trustBadge(c, at) {
   const t = trustEnding(c, at);
   if (!t) return null;
   const day = fmtCalDay(t.day);
-  const text = t.will ? `stops connecting ${day}` : t.later ? `may fail from ${day}` : `may fail since ${day}`;
+  const text = t.will ? `set to stop connecting ${day}` : t.later ? `may fail from ${day} (planned)` : `may fail since ${day}`;
   return h('span', { class: 'badge b-warn', title: c.note }, '⚠ ', text);
 }
 
@@ -84,7 +84,7 @@ function stopping(sims, at) {
   return groups.sort((a, b) => a.day.localeCompare(b.day) || Number(b.will) - Number(a.will));
 }
 
-const stoppingLine = (g) => `${plural(g.list.length, 'client')} ${g.will ? (g.list.length === 1 ? 'stops' : 'stop') : 'may stop'} connecting on ${fmtCalDay(g.day)}`;
+const stoppingLine = (g) => `${plural(g.list.length, 'client')} ${g.will ? (g.list.length === 1 ? 'is set to stop' : 'are set to stop') : 'may stop'} connecting on ${fmtCalDay(g.day)}`;
 
 function csv(ctx, sims) {
   const rows = sims.map((c) => [c.name, c.released, c.connects ? 'connects' : 'cannot connect', c.version || '', c.suite || '', c.group || '',
@@ -117,8 +117,8 @@ export function clientsView(ctx) {
       h('span', { class: 'stdchip-glyph', 'aria-hidden': 'true' }, '✕'), h('span', { class: 'stdchip-name' }, c.name)))) : null,
     ...stopping(sims, at).map((g) => h('div', { class: 'cl-stopping' },
       h('p', { class: 'cl-stopping-head' }, h('b', null, stoppingLine(g)),
-        g.will ? ': their browser or operating system stops trusting a CA key on the chain. '
-          : ': their browser or operating system stops trusting a CA key on one of the chains this server sends, and the server chooses which one a client gets. ',
+        g.will ? ': their browser or operating system plans to stop trusting a CA key on the chain. '
+          : ': their browser or operating system plans to stop trusting a CA key on one of the chains this server sends, and the server chooses which one a client gets. ',
         h('a', { href: '#/help?topic=clients' }, 'Why')),
       h('div', { class: 'stdchips' }, g.list.map((c) => h('span', { class: 'stdchip stdchip-warn', title: c.note },
         h('span', { class: 'stdchip-glyph', 'aria-hidden': 'true' }, '!'), h('span', { class: 'stdchip-name' }, c.name)))))));
