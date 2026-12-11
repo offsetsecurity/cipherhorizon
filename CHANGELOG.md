@@ -25,6 +25,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ### Security
 
+- Built with Go 1.27.5 (GO-2026-7038 in the standard library's `encoding/json`; GO-2026-7049, GO-2026-7051 and
+  GO-2026-7052 in `net/http`; all fixed in Go 1.27.5).
 - **Sign-in under concurrent requests.** Sign-in attempts for one account are now decided one at a time, and the
   per-address limits check and count an attempt in one step, so a burst of requests sent at once can no longer get
   past the five-failure account lock or the per-address limits. The same counting covers the setup code, password
