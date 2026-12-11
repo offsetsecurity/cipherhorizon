@@ -74,9 +74,9 @@ type ClientSim struct {
 	// DefaultCertificate: the client sends no SNI and gets the server's default certificate,
 	// which may not be the one a named client gets.
 	DefaultCertificate bool `json:"defaultCertificate,omitempty"`
-	// TrustEnds is the day (YYYY-MM-DD) the client's root program stops trusting a chain this
-	// server gives named clients, by its dated rule on CA keys; TrustEndsAll says it covers every
-	// such chain, so the client stops connecting that day. Empty when no rule covers it. Note (or
+	// TrustEnds is the day (YYYY-MM-DD) the client's root program plans to stop trusting a chain
+	// this server gives named clients, by its dated rule on CA keys; TrustEndsAll says it covers every
+	// such chain, so the client is set to stop connecting that day. Empty when no rule covers it. Note (or
 	// Why, once in force on every chain) says which CA and why.
 	TrustEnds    string `json:"trustEnds,omitempty"`
 	TrustEndsAll bool   `json:"trustEndsAll,omitempty"`
@@ -526,13 +526,13 @@ func (c *ctx) caKeyRuleFor(p ClientProfile) keyOutcome {
 	}
 	switch {
 	case inForce == served:
-		o.why = fmt.Sprintf("%s has not trusted %s since %s, and %s", p.CAKeyProgram, rule, o.ends, key)
+		o.why = fmt.Sprintf("%s has not trusted %s since %s, by its announced rule, and %s", p.CAKeyProgram, rule, o.ends, key)
 	case inForce > 0:
-		o.note = fmt.Sprintf("fails when the server gives it the chain in which %s: %s no longer trusts it", key, p.CAKeyProgram)
+		o.note = fmt.Sprintf("fails when the server gives it the chain in which %s: by its announced rule, %s no longer trusts it", key, p.CAKeyProgram)
 	case future == served:
-		o.note = fmt.Sprintf("stops connecting on %s: %s stops trusting %s, and %s", o.ends, p.CAKeyProgram, rule, key)
+		o.note = fmt.Sprintf("is set to stop connecting on %s: %s plans to stop trusting %s, and %s", o.ends, p.CAKeyProgram, rule, key)
 	default:
-		o.note = fmt.Sprintf("from %s fails when the server gives it the chain in which %s", o.ends, key)
+		o.note = fmt.Sprintf("from %s, as %s plans, fails when the server gives it the chain in which %s", o.ends, p.CAKeyProgram, key)
 	}
 	return o
 }

@@ -102,12 +102,12 @@ chain. For internal endpoints, add the private CA to the system's CA bundle (or 
 result is re-evaluated at once and reads "trusted by your CA bundle". Private chains are exempt from the public
 lifetime limit and the CT requirement. The readiness level is unaffected by trust.
 
-### Rule added in eval/19: CA keys browsers and operating systems stop trusting
+### Rule added in eval/19: CA keys browsers and operating systems plan to stop trusting
 
 In the first week of December 2026 the root programs set dates for **ECDSA P-256** CA keys. The server's own key is
 covered by none of them.
 
-| Program | What it stops trusting | From | Source |
+| Program | What it plans to stop trusting | From | Source |
 |---|---|---|---|
 | Windows (Microsoft Trusted Root Program) | ECDSA P-256 **root** certificates | 2027-02-23 | Trusted Root Program announcement, 2026-12-04 |
 | Chrome | any chain with an ECDSA P-256 CA key, intermediate or root; full-page warning | 2027-03-15 | Chrome Security Team, 2026-12-03 |
@@ -118,6 +118,9 @@ Each is a dated milestone in the policy catalog (`internal/policy/catalog.json`)
 into rules on the CA keys of a path. Apple's policy also stops CAs signing subordinate CA certificates with a P-256
 key now, and subscriber certificates with one from 2027-01-15. Those are kept in the catalog
 (`apple.p256-subscriber-signing`), but no rule is built on them: the block on 2027-03-15 covers the same certificates.
+These are announced plans: Chrome says it intends to, Edge and the Trusted Root Program that they plan to, and Apple's
+is a policy with a date. Before a date the product says who *plans* to stop trusting what; from the date it judges by
+the announced rule. The dates are bundled with the product, so a date a program moves takes a new release.
 **Mozilla** has said it is evaluating a move away from P-256 in the Web PKI, with no date. It is in the catalog as a
 document with no milestone, so no rule rests on it. Let's Encrypt (its CA keys are P-384 already), Google Trust
 Services and ZeroSSL have changed what they issue; those are CA decisions, not trust rules.
@@ -139,13 +142,14 @@ Services and ZeroSSL have changed what they issue; those are CA decisions, not t
   cross-signed CA), a path with no P-256 CA key is preferred, as a browser building paths would. Before the date the
   path is still trusted and the store result says it will not be (`keyRule`). From the date the Chrome store does
   not trust it and says why, so `CERT.PARTIAL-TRUST` fires beside this finding (Mozilla still trusts it).
-- **The detail names the CA** with the key, whether it is an intermediate or the root, who stops trusting it and
+- **The detail names the CA** with the key, whether it is an intermediate or the root, who plans to stop trusting it and
   how many days are left, earliest date first. From a date that has passed, the finding is marked as one that makes
   clients fail to connect. When the server also serves a chain no rule covers (often an RSA chain beside the ECDSA
   one), the detail says so: clients that offer ECDSA are usually given the affected one.
 - **Client simulation.** Each client applies its own program: Chrome 131+ (Chrome), Edge 131+ (Edge), Safari 26 /
-  iOS 26 (Apple), and Windows 11 and Windows 10 Schannel (Windows, roots only). Before the date the row notes the
-  day it stops connecting; from the date it fails with the reason. Firefox (no date), Android, Java, OpenSSL, Go and
+  iOS 26 (Apple), and Windows 11 and Windows 10 Schannel (Windows, roots only). These are the simulation's profiles:
+  no announcement names a browser version. Before the date the row notes the day it is set to stop connecting; from
+  the date it fails with the reason. Firefox (no date), Android, Java, OpenSSL, Go and
   legacy systems that get no trust updates are unchanged.
 - **Certificates found elsewhere** (hosts, files) are judged without a path: a CA certificate with an ECDSA
   P-256 key raises the finding, and a root (self-signed) also gets the Windows date. A root the Chrome store carries
