@@ -19,7 +19,7 @@ For the owner. Each step names how to check it. The general procedure is in
 - [ ] The release workflow finishes and leaves a draft release with:
   - every archive;
   - `checksums.txt` and its `.sigstore.json` bundle;
-  - an SBOM per archive;
+  - one zip of the SBOMs of every archive and package;
   - `cipherhorizon-inventory.sh`, `cipherhorizon-inventory.ps1` and `inventory-scripts.sha256`;
   - the multi-arch image in GHCR.
 - [ ] Note what failed in [RELEASING.md](RELEASING.md) "If the workflow fails", fix, re-run.

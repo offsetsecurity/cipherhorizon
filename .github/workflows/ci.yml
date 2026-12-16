@@ -243,8 +243,11 @@ jobs:
           ENGINE=docker BIN=/tmp/cipherhorizon bash testing/deploy/linux-script.sh
 
   release-dry-run:
-    # Proves the release machinery works on every push to main, not for the first time on a tag.
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # Proves the release machinery works on every push to main, not for the first time on a tag. A pull
+    # request that changes how releases are built can run it too: give it the label "release-test", then push.
+    if: >-
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release-test'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,20 +258,77 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Check the GoReleaser configuration and build every archive
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - name: Check the GoReleaser configuration and build every archive, package and the SBOM file
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         with:
           version: "~> v2"
-          args: release --snapshot --clean --skip=sign,sbom
+          args: release --snapshot --clean --skip=sign
+      - name: One SBOM file, covering every archive and package, listed in checksums.txt
+        run: |
+          cd dist
+          zip=(cipherhorizon_*_sboms.zip)
+          test "${#zip[@]}" -eq 1
+          want="$(ls *.tar.gz *.zip *.deb *.rpm | grep -vx "${zip[0]}" | sed 's/$/.sbom.json/' | sort)"
+          got="$(unzip -Z1 "${zip[0]}" | sort)"
+          diff <(echo "$want") <(echo "$got")
+          echo "$got" | wc -l
+          grep -q "  ${zip[0]}\$" checksums.txt
+          if ls *.sbom.json > /dev/null 2>&1; then echo "::error::loose .sbom.json files in dist/"; exit 1; fi
       - name: Build the container image (not pushed)
         run: |
           docker build -t cipherhorizon:ci \
             --build-arg MODULE="$(go list -m)" --build-arg VERSION=0.0.0-ci --build-arg COMMIT="${GITHUB_SHA}" .
       - name: The image starts and reports its version
         run: docker run --rm cipherhorizon:ci version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/checksums.txt
+          retention-days: 3
+
+  downloads:
+    # Every download of the release, tried on a machine of its own kind: Linux, Windows and macOS, each
+    # on Intel/AMD and on Arm (testing/release/smoke.sh), and the Linux packages installed on Debian and
+    # Red Hat for both architectures. Runs with release-dry-run, so before every release is published.
+    name: downloads (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: release-dry-run
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64, runner: ubuntu-latest, deb: amd64, rpm: x86_64 }
+          - { goos: linux, goarch: arm64, runner: ubuntu-24.04-arm, deb: arm64, rpm: aarch64 }
+          - { goos: windows, goarch: amd64, runner: windows-latest }
+          - { goos: windows, goarch: arm64, runner: windows-11-arm }
+          - { goos: darwin, goarch: amd64, runner: macos-15-intel }
+          - { goos: darwin, goarch: arm64, runner: macos-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dry-run
+          path: dist
+      - name: The program, the server, a TLS and an SSH scan, and the collector
+        run: bash testing/release/smoke.sh dist "${{ matrix.goos }}" "${{ matrix.goarch }}"
       - name: The Linux packages install, run and remove cleanly (Debian, Red Hat UBI)
+        if: matrix.goos == 'linux'
+        env:
+          DEB: ${{ matrix.deb }}
+          RPM: ${{ matrix.rpm }}
         run: |
           check='set -e
             test -x /usr/bin/cipherhorizon
@@ -276,6 +336,12 @@ jobs:
             test "$(stat -c %a /etc/cipherhorizon/env)" = 600
             cipherhorizon version | grep -q "^cipherhorizon "'
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12-slim sh -c \
-            "apt-get install -y -q /dist/cipherhorizon_*_amd64.deb && $check && apt-get remove -y -q cipherhorizon && ! test -e /usr/bin/cipherhorizon"
+            "apt-get install -y -q /dist/cipherhorizon_*_${DEB}.deb && $check && apt-get remove -y -q cipherhorizon && ! test -e /usr/bin/cipherhorizon"
           docker run --rm -v "$PWD/dist:/dist:ro" registry.access.redhat.com/ubi9/ubi-minimal:latest sh -c \
-            "rpm -i /dist/cipherhorizon-*.x86_64.rpm && $check && rpm -e cipherhorizon && ! test -e /usr/bin/cipherhorizon"
+            "rpm -i /dist/cipherhorizon-*.${RPM}.rpm && $check && rpm -e cipherhorizon && ! test -e /usr/bin/cipherhorizon"
+      - name: The container image builds and starts on Arm
+        if: matrix.goos == 'linux' && matrix.goarch == 'arm64'
+        run: |
+          docker build -t cipherhorizon:ci \
+            --build-arg MODULE="$(sed -n 's/^module //p' go.mod)" --build-arg VERSION=0.0.0-ci --build-arg COMMIT="${GITHUB_SHA}" .
+          docker run --rm cipherhorizon:ci version | grep -q " linux/arm64)"
