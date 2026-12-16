@@ -45,7 +45,14 @@ step "1. checksums"
 
 unpack() { # archive dir
   mkdir -p "$2"
-  if [ "$ext" = zip ]; then unzip -q "$1" -d "$2"; else tar -xzf "$1" -C "$2"; fi
+  if [ "$ext" != zip ]; then
+    tar -xzf "$1" -C "$2"
+  elif command -v unzip >/dev/null; then
+    unzip -q "$1" -d "$2"
+  else
+    # GitHub's Windows runners have no unzip in Git Bash; Windows' own tar.exe (bsdtar) reads zip files.
+    "${SYSTEMROOT:-C:\\Windows}/System32/tar.exe" -xf "$1" -C "$2"
+  fi
 }
 unpack "${main[0]}" "$work/main"
 unpack "${col[0]}" "$work/col"
