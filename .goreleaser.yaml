@@ -129,12 +129,16 @@ checksum:
   extra_files:
     - glob: ./build/inventory-scripts/*
 
-# A software bill of materials for every archive (Syft; the workflow installs it).
+# The software bills of materials (Syft, SPDX JSON; the workflow installs Syft) of every archive and
+# package, in ONE file: cipherhorizon_<version>_sboms.zip. One .sbom.json beside each download made 17 of
+# the release page's 39 files SBOMs. "any" runs the script once from dist/, after the archives and
+# packages are built and before checksums.txt, so the checksums and their signature cover the zip.
 sboms:
-  - id: archives
-    artifacts: archive
-  - id: packages
-    artifacts: package
+  - id: bundle
+    artifacts: any
+    cmd: bash
+    args: ["../scripts/sbom-bundle.sh", "{{ .Version }}"]
+    documents: ["cipherhorizon_{{ .Version }}_sboms.zip"]
 
 # Sign the checksum file with the workflow's own OIDC identity (Sigstore keyless: no key to
 # store or leak). Signing checksums.txt covers every archive listed in it.
@@ -157,6 +161,42 @@ release:
   name_template: "CipherHorizon v{{ .Version }}"
   extra_files:
     - glob: ./build/inventory-scripts/*
+  # Above the changelog: which of the release's files a person needs. GitHub lists the files alphabetically,
+  # so the program comes after the packages and the collector; this table is the way in. The .deb and .rpm of
+  # a pre-release carry "~rc.N" in their names, so for those the table names them instead of linking.
+  header: |
+    ### Which file do I need?
+
+    One file is the whole product: the server with its web pages and the scanners.
+
+    | Your system | Download |
+    |---|---|
+    | Windows | [cipherhorizon_{{ .Version }}_windows_amd64.zip](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_windows_amd64.zip) (on Arm: [arm64 zip](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_windows_arm64.zip)) |
+    {{- if .Prerelease }}
+    | Debian, Ubuntu | the `.deb` file below: `amd64`, or `arm64` on Arm |
+    | Red Hat, Fedora, Rocky, AlmaLinux | the `.rpm` file below: `x86_64`, or `aarch64` on Arm |
+    {{- else }}
+    | Debian, Ubuntu | [cipherhorizon_{{ .Version }}_amd64.deb](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_amd64.deb) (on Arm: [arm64 .deb](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_arm64.deb)) |
+    | Red Hat, Fedora, Rocky, AlmaLinux | [cipherhorizon-{{ .Version }}-1.x86_64.rpm](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon-{{ .Version }}-1.x86_64.rpm) (on Arm: [aarch64 .rpm](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon-{{ .Version }}-1.aarch64.rpm)) |
+    {{- end }}
+    | Other Linux | [cipherhorizon_{{ .Version }}_linux_amd64.tar.gz](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_linux_amd64.tar.gz) (on Arm: [arm64 .tar.gz](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_linux_arm64.tar.gz)) |
+    | Mac with Apple silicon (M1 or later) | [cipherhorizon_{{ .Version }}_darwin_arm64.tar.gz](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_darwin_arm64.tar.gz) |
+    | Mac with an Intel chip | [cipherhorizon_{{ .Version }}_darwin_amd64.tar.gz](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/releases/download/{{ .Tag }}/cipherhorizon_{{ .Version }}_darwin_amd64.tar.gz) |
+
+    Docker or Podman, no download needed:
+
+    ```sh
+    docker run -d --name cipherhorizon -p 127.0.0.1:8080:8080 -v cipherhorizon-data:/data ghcr.io/{{ tolower .Env.GITHUB_REPOSITORY }}:{{ .Version }}
+    ```
+
+    Then open <http://127.0.0.1:8080>. Step by step: [the install guide](https://github.com/{{ .Env.GITHUB_REPOSITORY }}/blob/{{ .Tag }}/docs/engineering/INSTALL.md).
+
+    **You do not need the other files to start:**
+    - `cipherhorizon-collector_…`: a small program for the machines you want to inventory. It writes a report you upload on your server's Hosts page.
+    - `cipherhorizon-inventory.sh` and `.ps1`: the inventory scripts your server hands out, attached so they can be checked.
+    - `checksums.txt`, `checksums.txt.sigstore.json`, `inventory-scripts.sha256`: for checking a download (at the end of this page).
+    - `cipherhorizon_{{ .Version }}_sboms.zip`: the software bill of materials of every download (SPDX).
+
   footer: |
     ### Verify what you downloaded
 
