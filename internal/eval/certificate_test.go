@@ -220,7 +220,7 @@ func TestCAKeyPolicyOnACertificate(t *testing.T) {
 	leaf := ca
 	leaf.IsCA = false
 
-	const march = "Chrome, Microsoft Edge and Apple stop trusting any chain through it on 2027-03-15"
+	const march = "Chrome, Microsoft Edge and Apple plan to stop trusting any chain through it on 2027-03-15"
 	for _, c := range []struct {
 		name     string
 		f        CertificateFacts
@@ -231,12 +231,12 @@ func TestCAKeyPolicyOnACertificate(t *testing.T) {
 	}{
 		{"private CA before", ca, certNow, Low, march, true},
 		{"private CA before (caveat)", ca, certNow, Low, "The announcements do not cover private CAs", true},
-		{"private CA after", ca, enforced, Medium, "have not trusted any chain through it since 2027-03-15", true},
-		{"private root", privRoot, certNow, Low, "Windows stops trusting ECDSA P-256 roots on 2027-02-23", false},
+		{"private CA after", ca, enforced, Medium, "have not trusted any chain through it since 2027-03-15, by their announced rules", true},
+		{"private root", privRoot, certNow, Low, "Windows plans to stop trusting ECDSA P-256 roots on 2027-02-23", false},
 		{"size only", sizeOnly, certNow, Low, "ECDSA P-256 key", true},
-		{"Chrome root before", amazon3, certNow, Medium, "a root in the Chrome Root Store with an ECDSA P-256 key. Windows stops trusting ECDSA P-256 roots on 2027-02-23", false},
-		{"Chrome root, Windows date passed", amazon3, windows.Add(time.Hour), High, "Windows has not trusted ECDSA P-256 roots since 2027-02-23. " + march, false},
-		{"Chrome root after", amazon3, enforced.Add(time.Hour), High, "have not trusted any chain through it since 2027-03-15", false},
+		{"Chrome root before", amazon3, certNow, Medium, "a root in the Chrome Root Store with an ECDSA P-256 key. Windows plans to stop trusting ECDSA P-256 roots on 2027-02-23", false},
+		{"Chrome root, Windows date passed", amazon3, windows.Add(time.Hour), High, "Windows has not trusted ECDSA P-256 roots since 2027-02-23, by its announced rule. " + march, false},
+		{"Chrome root after", amazon3, enforced.Add(time.Hour), High, "have not trusted any chain through it since 2027-03-15, by their announced rules", false},
 		{"P-384 CA", p384, enforced, "", "", true},
 		{"P-256 leaf", leaf, enforced, "", "", true},
 	} {

@@ -12,12 +12,12 @@ import { standardsCard } from './standards.js';
 import { clientsCard } from './clients.js';
 
 // trustChip is one store's verdict on the certificate tile. A store whose dated rule on CA keys
-// (Chrome's ECDSA P-256 rule) covers the chain says until when it trusts it.
+// (Chrome's planned ECDSA P-256 rule) covers the chain says until when it plans to trust it.
 function trustChip(t) {
   const k = t.keyRule;
   if (t.trusted && k && !k.inForce) {
-    return h('span', { class: 'tchip tchip-warn', title: `${t.store} stops trusting this chain on ${fmtCalDay(k.from)}: the CA "${k.name}" has an ECDSA ${k.curve} key` },
-      `${t.store} ✓ until ${fmtCalDay(k.from)}`);
+    return h('span', { class: 'tchip tchip-warn', title: `${t.store} plans to stop trusting this chain on ${fmtCalDay(k.from)}: the CA "${k.name}" has an ECDSA ${k.curve} key` },
+      `${t.store} ✓ until ${fmtCalDay(k.from)} (planned)`);
   }
   return h('span', { class: `tchip ${t.trusted ? 'tchip-good' : 'tchip-bad'}`, title: t.trusted ? '' : (t.distrust || t.error || '') }, `${t.store} ${t.trusted ? '✓' : '✕'}`);
 }

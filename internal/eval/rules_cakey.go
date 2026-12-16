@@ -14,16 +14,20 @@ import (
 )
 
 // CERT.CA-KEY-POLICY: the root programs' dated rules on the CA keys of a chain (refdata.KeyRules, from
-// the policy catalog). Windows removes ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge and
-// Apple stop trusting any ECDSA P-256 CA key on a chain from 2027-03-15. The rules are judged on the
+// the policy catalog). Windows plans to remove ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge
+// and Apple plan to stop trusting any ECDSA P-256 CA key on a chain from 2027-03-15. The rules are judged on the
 // path a bundled store found for the chain (keyPath); Chrome's is also applied by path validation to
 // the bundled Chrome store, so its trust verdict changes on the date. The finding warns before a date
-// and states the distrust after it; the trust verdict beside it is never replaced.
+// and states the distrust after it; the trust verdict beside it is never replaced. The announcements are
+// plans (Chrome "intends", Edge and Windows "plan"; Apple's is a policy with a date), so a date to come is
+// worded as planned, and a date passed as the announced rule, not as an observed fact.
 
 const (
-	caKeyPolicyTitle  = "Browsers and operating systems stop trusting a CA key on the chain"
-	caKeyPolicyRemedy = "Get a certificate from a CA chain in which no CA key, intermediate or root, is ECDSA P-256: an ECDSA P-384 or RSA chain (Chrome and Edge ask for a CA that is ideally CNSA 1.0 compliant). " +
-		"Your server's own key is not covered, though Chrome also advises moving it off P-256. Most ACME clients and CAs let you choose the chain or the key type that selects it."
+	caKeyPolicyTitle  = "Browsers and operating systems have set a date to stop trusting a CA key on the chain"
+	caKeyPolicyRemedy = "Get a certificate from a CA chain in which no CA key, intermediate or root, is ECDSA P-256. " +
+		"Chrome and Edge recommend a CA that is ideally CNSA 1.0 compliant: ECDSA P-384, or RSA 3072 or 4096. " +
+		"Your server's own key is not covered, though Chrome and Edge also advise moving it off P-256, and Apple encourages CAs to stop issuing certificates with P-256 keys. " +
+		"Many ACME clients let you choose the key type or a preferred chain; otherwise ask your CA or host."
 )
 
 // citeDocument cites a policy-catalog document.
@@ -171,7 +175,7 @@ func caKeyPolicyHit(c *ctx, ch *chain) (string, Severity, bool) {
 	}
 	d := ch.label() + ": " + strings.Join(describeKeyHits(c.now, ch.keyHits, "this chain"), ". ")
 	if other := c.uncoveredChain(); other != "" {
-		d += fmt.Sprintf(". The server also serves a chain these rules do not cover (%s), but a client that offers ECDSA is usually given this one: removing this chain, or reissuing it from a P-384 or RSA chain, fixes it", other)
+		d += fmt.Sprintf(". The server also serves a chain these rules do not cover (%s), but a client that offers ECDSA is usually given this one: removing this chain, or reissuing it from a chain with no P-256 CA key, fixes it", other)
 	}
 	if anyInForce(ch.keyHits) {
 		return d, High, true
@@ -188,8 +192,8 @@ func anyInForce(hits []pki.KeyRuleHit) bool {
 	return false
 }
 
-// describeKeyHits says, one sentence per date and certificate, who stops trusting what and when,
-// earliest first. what names the thing trusted ("this chain", "any chain through it").
+// describeKeyHits says, one sentence per date and certificate, who plans to stop trusting what and
+// when, earliest first; a date passed is stated as the announced rule. what names the thing trusted ("this chain", "any chain through it").
 func describeKeyHits(now time.Time, hits []pki.KeyRuleHit, what string) []string {
 	type group struct {
 		h        pki.KeyRuleHit
@@ -214,7 +218,7 @@ func describeKeyHits(now time.Time, hits []pki.KeyRuleHit, what string) []string
 	for _, g := range groups {
 		h, who := g.h, storeList(g.programs)
 		plural := len(g.programs) > 1
-		verb := map[bool]string{false: "stops", true: "stop"}[plural]
+		verb := map[bool]string{false: "plans", true: "plan"}[plural]
 		has := map[bool]string{false: "has", true: "have"}[plural]
 		object, why := what, ""
 		if h.RootOnly {
@@ -232,9 +236,10 @@ func describeKeyHits(now time.Time, hits []pki.KeyRuleHit, what string) []string
 			}
 		}
 		if h.InForce {
-			out = append(out, fmt.Sprintf("%s %s not trusted %s since %s%s", who, has, object, fmtDate(h.From), why))
+			rule := map[bool]string{false: "by its announced rule", true: "by their announced rules"}[plural]
+			out = append(out, fmt.Sprintf("%s %s not trusted %s since %s, %s%s", who, has, object, fmtDate(h.From), rule, why))
 		} else {
-			out = append(out, fmt.Sprintf("%s %s trusting %s on %s (%s)%s", who, verb, object, fmtDate(h.From), daysUntil(now, h.From), why))
+			out = append(out, fmt.Sprintf("%s %s to stop trusting %s on %s (%s)%s", who, verb, object, fmtDate(h.From), daysUntil(now, h.From), why))
 		}
 	}
 	return out

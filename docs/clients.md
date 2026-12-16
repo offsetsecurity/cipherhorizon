@@ -18,9 +18,10 @@ For each client, in order:
 2. **Certificate:** the server must present a certificate the client can verify: a key type its signature
    algorithms cover, an RSA key of at least its minimum, no SHA-1 signature if it refuses them. A server presenting
    only an ML-DSA certificate fails every classical client. A client whose root program has set a date for ECDSA
-   P-256 CA keys also checks it here (`CAKeyProgram`): Chrome 131+, Edge 131+ and Safari 26 refuse a chain with a
-   P-256 CA key from 2027-03-15, and Windows 11 and Windows 10 refuse a chain ending at a P-256 root from
-   2027-02-23. Before the date the row notes the day it stops connecting. See the methodology, eval/19.
+   P-256 CA keys also checks it here (`CAKeyProgram`): the Chrome, Edge and Safari 26 profiles refuse a chain with
+   a P-256 CA key from 2027-03-15, and the Windows 11 and Windows 10 profiles a chain ending at a P-256 root from
+   2027-02-23, the programs' planned dates (no announcement names a browser version). Before the date the row notes
+   the day it is set to stop connecting. See the methodology, eval/19.
 3. **Suite:** the first suite, in the deciding side's order, that both support and whose key exchange the client can
    complete (a common curve for ECDHE, a DH prime within its limit for DHE, a common group for TLS 1.3).
 4. **Group:** for TLS 1.3, the server's favourite among the client's offers when the server ranks groups, else the

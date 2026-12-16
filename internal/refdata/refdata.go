@@ -154,8 +154,8 @@ var keyRuleMilestones = []struct {
 }
 
 // KeyRules are every root program's announced rules on the CA keys of a path, earliest first:
-// Windows removes ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge and Apple stop trusting
-// any ECDSA P-256 CA key on a chain from 2027-03-15. Mozilla has announced no date.
+// Windows plans to remove ECDSA P-256 roots from 2027-02-23; Chrome, Microsoft Edge and Apple plan to
+// stop trusting any ECDSA P-256 CA key on a chain from 2027-03-15. Mozilla has announced no date.
 func KeyRules() []pki.KeyRule {
 	c := policy.Default()
 	out := make([]pki.KeyRule, 0, len(keyRuleMilestones))

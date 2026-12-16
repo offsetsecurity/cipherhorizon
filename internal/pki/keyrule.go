@@ -88,13 +88,13 @@ func KeyRuleHits(path []*x509.Certificate, rules []KeyRule, now time.Time) []Key
 // Reason says, for a store result, why the rule stops the path.
 func (h KeyRuleHit) Reason(store string) string {
 	if h.RootOnly {
-		return fmt.Sprintf("%s does not trust ECDSA %s roots from %s, and the root %q is one", store, h.Curve, h.From.UTC().Format("2006-01-02"), h.Name)
+		return fmt.Sprintf("%s does not trust ECDSA %s roots from %s by its announced rule, and the root %q is one", store, h.Curve, h.From.UTC().Format("2006-01-02"), h.Name)
 	}
 	what := "intermediate"
 	if h.Root {
 		what = "root"
 	}
-	return fmt.Sprintf("%s does not trust chains with an ECDSA %s CA key from %s, and the %s %q has one",
+	return fmt.Sprintf("%s does not trust chains with an ECDSA %s CA key from %s by its announced rule, and the %s %q has one",
 		store, h.Curve, h.From.UTC().Format("2006-01-02"), what, h.Name)
 }
 

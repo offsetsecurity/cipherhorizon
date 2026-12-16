@@ -19,7 +19,7 @@ var (
 )
 
 // The bundled rules, as the policy catalog gives them: Windows removes P-256 roots from 2027-02-23;
-// Chrome, Microsoft Edge and Apple stop trusting any P-256 CA key on a chain from 2027-03-15.
+// Chrome, Microsoft Edge and Apple plan to stop trusting any P-256 CA key on a chain from 2027-03-15.
 func TestTheBundledKeyRules(t *testing.T) {
 	want := map[string]struct {
 		from     time.Time
@@ -87,8 +87,13 @@ func TestCAKeyPolicyBeforeTheDate(t *testing.T) {
 	ev := caKeyEvals(t)[0]
 	f := findingOf(ev, "CERT.CA-KEY-POLICY")
 	if f == nil || f.Severity != eval.Medium || f.Availability ||
-		!strings.Contains(f.Detail, `Chrome, Microsoft Edge and Apple stop trusting this chain on 2027-03-15 (in 95 days, about 3 months): the intermediate "WE-test" has an ECDSA P-256 key`) ||
+		!strings.Contains(f.Detail, `Chrome, Microsoft Edge and Apple plan to stop trusting this chain on 2027-03-15 (in 95 days, about 3 months): the intermediate "WE-test" has an ECDSA P-256 key`) ||
 		strings.Contains(f.Detail, "Windows") {
+		t.Fatalf("finding %+v", f)
+	}
+	// The fix is what Chrome and Edge recommend (CNSA 1.0), not any RSA chain, and every program's advice on the server key is credited.
+	if !strings.Contains(f.Remediation, "ECDSA P-384, or RSA 3072 or 4096") || !strings.Contains(f.Remediation, "Chrome and Edge also advise moving it off P-256") ||
+		strings.Contains(f.Remediation, "P-384 or RSA chain") {
 		t.Fatalf("finding %+v", f)
 	}
 	if len(f.Citations) != 4 {
@@ -99,7 +104,7 @@ func TestCAKeyPolicyBeforeTheDate(t *testing.T) {
 		t.Errorf("a trust finding fired before the date: %v", ev.Findings)
 	}
 	for _, id := range ruledClients {
-		if sim := simOf(t, ev, id); !sim.Connects || !strings.Contains(sim.Note, "stops connecting on 2027-03-15") || sim.TrustEnds != "2027-03-15" || !sim.TrustEndsAll {
+		if sim := simOf(t, ev, id); !sim.Connects || !strings.Contains(sim.Note, "is set to stop connecting on 2027-03-15") || sim.TrustEnds != "2027-03-15" || !sim.TrustEndsAll {
 			t.Errorf("%s: %+v", id, sim)
 		}
 	}
@@ -115,16 +120,16 @@ func TestCAKeyPolicyOnAndAfterTheDate(t *testing.T) {
 	ev := caKeyEvals(t)[1]
 	f := findingOf(ev, "CERT.CA-KEY-POLICY")
 	if f == nil || f.Severity != eval.High || !f.Availability ||
-		!strings.Contains(f.Detail, "Chrome, Microsoft Edge and Apple have not trusted this chain since 2027-03-15") {
+		!strings.Contains(f.Detail, "Chrome, Microsoft Edge and Apple have not trusted this chain since 2027-03-15, by their announced rules") {
 		t.Fatalf("finding %+v", f)
 	}
 	// The trust verdict beside it: Mozilla trusts, the bundled Chrome store does not, and says why.
 	p := findingOf(ev, "CERT.PARTIAL-TRUST")
-	if p == nil || !strings.Contains(p.Detail, "Chrome does not trust chains with an ECDSA P-256 CA key from 2027-03-15") {
+	if p == nil || !strings.Contains(p.Detail, "Chrome does not trust chains with an ECDSA P-256 CA key from 2027-03-15 by its announced rule") {
 		t.Fatalf("partial trust %+v", p)
 	}
 	for _, id := range ruledClients {
-		if sim := simOf(t, ev, id); sim.Connects || !strings.Contains(sim.Why, "has not trusted chains with an ECDSA P-256 CA key since 2027-03-15") {
+		if sim := simOf(t, ev, id); sim.Connects || !strings.Contains(sim.Why, "has not trusted chains with an ECDSA P-256 CA key since 2027-03-15, by its announced rule") {
 			t.Errorf("%s: %+v", id, sim)
 		}
 	}
@@ -141,20 +146,20 @@ func TestCAKeyPolicyOnAP256Root(t *testing.T) {
 	before := evalAt(rep, windowsDate.AddDate(0, 0, -30), st)
 	f := findingOf(before, "CERT.CA-KEY-POLICY")
 	if f == nil || f.Severity != eval.Medium ||
-		!strings.Contains(f.Detail, `Windows stops trusting ECDSA P-256 roots on 2027-02-23 (in 30 days), and this chain ends at the root "Test Root". Chrome, Microsoft Edge and Apple stop trusting this chain on 2027-03-15`) ||
+		!strings.Contains(f.Detail, `Windows plans to stop trusting ECDSA P-256 roots on 2027-02-23 (in 30 days), and this chain ends at the root "Test Root". Chrome, Microsoft Edge and Apple plan to stop trusting this chain on 2027-03-15`) ||
 		!strings.Contains(f.Detail, `the root "Test Root" has an ECDSA P-256 key`) {
 		t.Fatalf("finding %+v", f)
 	}
 	between := evalAt(rep, windowsDate.Add(time.Hour), st)
-	if f := findingOf(between, "CERT.CA-KEY-POLICY"); f == nil || f.Severity != eval.High || !strings.Contains(f.Detail, "Windows has not trusted ECDSA P-256 roots since 2027-02-23") {
+	if f := findingOf(between, "CERT.CA-KEY-POLICY"); f == nil || f.Severity != eval.High || !strings.Contains(f.Detail, "Windows has not trusted ECDSA P-256 roots since 2027-02-23, by its announced rule") {
 		t.Fatalf("finding after the Windows date %+v", f)
 	}
 	for _, id := range windowsClients {
-		if sim := simOf(t, between, id); sim.Connects || !strings.Contains(sim.Why, `Windows has not trusted ECDSA P-256 roots since 2027-02-23, and the chain ends at the ECDSA P-256 root "Test Root"`) {
+		if sim := simOf(t, between, id); sim.Connects || !strings.Contains(sim.Why, `Windows has not trusted ECDSA P-256 roots since 2027-02-23, by its announced rule, and the chain ends at the ECDSA P-256 root "Test Root"`) {
 			t.Errorf("%s: %+v", id, sim)
 		}
 	}
-	if sim := simOf(t, between, "chrome-131"); !sim.Connects || !strings.Contains(sim.Note, "stops connecting on 2027-03-15") {
+	if sim := simOf(t, between, "chrome-131"); !sim.Connects || !strings.Contains(sim.Note, "is set to stop connecting on 2027-03-15") {
 		t.Errorf("Chrome between the dates: %+v", sim)
 	}
 }
@@ -232,7 +237,7 @@ func TestCAKeyPolicyWindowsTakesTheCrossSignedPath(t *testing.T) {
 	between := evalAt(rep, windowsDate.Add(time.Hour), st)
 	f := findingOf(between, "CERT.CA-KEY-POLICY")
 	if f == nil || f.Severity != eval.Medium || strings.Contains(f.Detail, "Windows") ||
-		!strings.Contains(f.Detail, "Chrome, Microsoft Edge and Apple stop trusting this chain on 2027-03-15") {
+		!strings.Contains(f.Detail, "Chrome, Microsoft Edge and Apple plan to stop trusting this chain on 2027-03-15") {
 		t.Fatalf("finding %+v", f)
 	}
 	for _, id := range windowsClients {
@@ -247,7 +252,7 @@ func TestCAKeyPolicyWindowsTakesTheCrossSignedPath(t *testing.T) {
 	// Without the cross-sign the root's own path is the only one, and Windows' rule covers it.
 	rep = v2(chainResult("tls-default", inter.Leaf(t, longCert), inter.Cert))
 	if f := findingOf(evalAt(rep, windowsDate.Add(time.Hour), st), "CERT.CA-KEY-POLICY"); f == nil || f.Severity != eval.High ||
-		!strings.Contains(f.Detail, "Windows has not trusted ECDSA P-256 roots since 2027-02-23") {
+		!strings.Contains(f.Detail, "Windows has not trusted ECDSA P-256 roots since 2027-02-23, by its announced rule") {
 		t.Fatalf("finding without the cross-sign %+v", f)
 	}
 }
