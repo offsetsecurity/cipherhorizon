@@ -67,7 +67,7 @@ On the GitHub Releases page (`https://github.com/offsetsecurity/cipherhorizon/re
 | `checksums.txt` | SHA-256 of every archive |
 | `checksums.txt.sigstore.json` | keyless cosign signature (Sigstore bundle) over `checksums.txt` |
 | `cipherhorizon_<version>_amd64.deb`, `_arm64.deb`, `cipherhorizon-<version>-1.x86_64.rpm`, `.aarch64.rpm` | Linux packages: binary, systemd unit, settings file ([INSTALL.md](INSTALL.md)) |
-| `*.sbom.json` | software bill of materials (SPDX) for each archive and package |
+| `cipherhorizon_<version>_sboms.zip` | the software bills of materials (SPDX JSON) of every archive and package, in one file: `<download>.sbom.json` inside |
 | release notes | the version's section of `CHANGELOG.md` |
 
 Each full-product archive holds `cipherhorizon[.exe]` (a collector archive holds `cipherhorizon-collector[.exe]`), `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md` and
@@ -150,7 +150,8 @@ the files across. The product itself makes no outbound requests except the scans
 
 Two different questions, two different documents:
 
-- **SBOM** (what software is in the release): produced per archive by the release build (`*.sbom.json`).
+- **SBOM** (what software is in the release): produced for every archive and package by the release build, all in
+  `cipherhorizon_<version>_sboms.zip`.
 - **CBOM** (what cryptography the release uses): CipherHorizon inventories other systems' cryptography, so its
   own should be inspectable too. The cryptography in the binary is Go's standard library (`crypto/tls`,
   `crypto/x509`) plus the project's own TLS wire code, used to *observe* servers, not to secure them. Planned:

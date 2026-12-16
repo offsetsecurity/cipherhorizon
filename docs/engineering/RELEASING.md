@@ -111,7 +111,7 @@ Prerequisites: you are a maintainer; `main` is green; Actions are enabled; you h
    1. `verify` — tag is SemVer, is on `main` (or `release/*`), and CHANGELOG has notes for it;
    2. `ci` — the full CI suite again on the tagged commit;
    3. `binaries` — GoReleaser builds six archives (linux/darwin/windows × amd64/arm64), `checksums.txt`,
-      an SBOM per archive, a **keyless cosign signature** of the checksums and a **build-provenance
+      one zip of the SBOMs of every archive and package, a **keyless cosign signature** of the checksums and a **build-provenance
       attestation**; everything is uploaded to a **draft** release;
    4. `image` — multi-arch (amd64, arm64) container image to GHCR, signed by digest, with provenance and SBOM;
    5. `publish` — only when 3 and 4 succeeded: the draft is published. `-rc` versions are marked

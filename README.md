@@ -189,7 +189,7 @@ The readiness level, the TLS hygiene score and the SSH baseline are this project
   addresses are refused by default.
 - **Inventory scripts you can read.** They install nothing, read no key material, and can only run the queries the
   script itself defines; `cipherhorizon scripts list` prints their hashes.
-- **Verifiable releases.** Signed checksums (Sigstore), an SBOM per archive and build provenance.
+- **Verifiable releases.** Signed checksums (Sigstore), SBOMs and build provenance.
 
 Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 

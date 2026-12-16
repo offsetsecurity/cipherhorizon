@@ -10,6 +10,18 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+### Changed
+
+- **The release page says which file to download.** Its notes open with a table: the file for Windows, Debian and
+  Ubuntu, Red Hat and Fedora, other Linux, Macs with Apple silicon or Intel, and the command for Docker or Podman.
+  The collector, the inventory scripts and the files for checking a download are said to be optional.
+- **One SBOM file.** The software bills of materials come as one file, `cipherhorizon_<version>_sboms.zip`, with
+  the same SPDX JSON document per archive and package inside, instead of a `.sbom.json` beside every download.
+  The release page lists 22 files instead of 37.
+- **Every download is tried before a release is published:** on Linux, Windows and macOS, each on Intel/AMD and
+  on Arm, the program starts, the server answers over HTTPS, a TLS and an SSH scan complete and the collector
+  writes its CBOM; the Linux packages install and remove on Debian and Red Hat for both architectures.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
