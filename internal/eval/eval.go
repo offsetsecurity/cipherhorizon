@@ -257,7 +257,7 @@ func EvaluateWith(rep *tlsprobe.Report, in Input) Evaluation {
 		c.analyseChains()
 	}
 
-	var findings []Finding
+	findings := []Finding{} // never nil: the API sends a list, not null, when nothing is found
 	var checks []Check
 	checkAt := map[string]int{}
 	for _, r := range allRules() {

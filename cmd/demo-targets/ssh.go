@@ -18,6 +18,7 @@ var sshDemo = []struct{ name, expect string }{
 	{"ssh-1", "an SSH-1.5 banner                           -> expect L0"},
 	{"ssh-sntrup", "sntrup761 only (lists only, no key exchange) -> L3 computed, host keys not fetched"},
 	{"ssh-hardened", "ssh-hybrid with encrypt-then-MAC MACs only  -> expect L3, meets the baseline"},
+	{"ssh-clean", "ssh-hardened + an ML-DSA-65 host key         -> expect L4 and no findings at all"},
 }
 
 // modernMACs are what a current OpenSSH server offers: SHA-2, encrypt-then-MAC first.
@@ -63,6 +64,11 @@ func startSSHDemo(addr func(int) string) error {
 	}
 	if err := listen(27, sshtest.Config{KeyExchanges: []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519},
 		MACs: etmMACs, Keys: []string{sshtest.KeyEd25519, sshtest.KeyECDSA}}); err != nil {
+		return err
+	}
+	// Every check passes and the host key is post-quantum: the one target with an empty findings list.
+	if err := listen(28, sshtest.Config{KeyExchanges: []string{ssh.KeyExchangeMLKEM768X25519, ssh.KeyExchangeCurve25519},
+		MACs: etmMACs, Keys: []string{sshtest.KeyEd25519, sshtest.KeyMLDSA65}}); err != nil {
 		return err
 	}
 	_, err = sshtest.ListenScript(addr(26), sshtest.Script{Ident: "SSH-2.0-OpenSSH_9.6",

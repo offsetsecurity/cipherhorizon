@@ -337,7 +337,7 @@ func SSHRuleIDs() []string {
 // EvaluateSSH judges an SSH scan report.
 func EvaluateSSH(rep *sshprobe.Report, in Input) Evaluation {
 	c := newSSHCtx(rep)
-	var findings []Finding
+	findings := []Finding{} // never nil: the API sends a list, not null, when nothing is found
 	var checks []Check
 	for _, r := range sshRules {
 		ch := Check{ID: r.id, Title: r.title, Severity: r.severity, Result: "not-found", Pass: passText[r.id],

@@ -1,7 +1,7 @@
 // PRD-008 WP-B..G (SSH servers, a page per protocol, the SSH baseline; UX-DESIGN-007), driven
 // through the browser on demo-targets: SSH servers from base+20 (9460 hybrid with OpenSSH-style
 // MACs, 9461 classical, 9462 legacy, 9463 ML-DSA host key, 9465 SSH-1, 9467 hardened to meet the
-// baseline). The ML-DSA TLS servers (9458, 9459) belong to pqs-phase.mjs.
+// baseline, 9468 that with an ML-DSA host key: no findings at all). The ML-DSA TLS servers (9458, 9459) belong to pqs-phase.mjs.
 
 export async function sshPhase({ check, js, go, sleep, shot, viewport, clickText }) {
   const waitDone = async (id) => {
@@ -183,4 +183,35 @@ export async function sshPhase({ check, js, go, sleep, shot, viewport, clickText
     /No score/.test(help.prot) && /never a password|no login/i.test(help.ssh) && /sshd_config/.test(help.ssh) &&
     /CipherHorizon SSH baseline 2026 \(default\)/.test(help.base) && /mlkem768x25519-sha256/.test(help.base) && /Requires/.test(help.base),
     JSON.stringify({ base: help.base.slice(0, 200) }));
+
+  // E2E-H.5 (issue #86): a server with no findings at all has a report. Added last and deleted again,
+  // so the counts above and in later phases stay those of the six servers. The second pass gives the
+  // page what a scan stored up to 0.11.0 holds: null in place of the empty list.
+  const clean = await js(`const h = { 'Content-Type': 'application/json', 'X-Requested-With': 'cipherhorizon' };
+    await fetch('/api/v1/assets/bulk', { method: 'POST', headers: h, body: JSON.stringify({ text: 'ssh://127.0.0.1:9468' }) });
+    return (await (await fetch('/api/v1/assets?kind=endpoint')).json()).find((a) => a.port === 9468).id`);
+  await scan(clean);
+  const cleanScan = (await waitDone(clean))?.lastDone || {};
+  const found = await js(`return (await (await fetch('/api/v1/scans/${cleanScan.id}/evaluation')).json()).findings`);
+  const openTabs = async () => {
+    const out = {};
+    for (const t of ['summary', 'configuration', 'weaknesses']) {
+      await go(`#/ssh/${clean}?tab=${t}`);
+      await sleep(1000);
+      out[t] = await text();
+    }
+    return /Nothing to fix/.test(out.summary) && /What the baseline requires/.test(out.configuration) && /None found a problem/.test(out.weaknesses) ? 'ok' : JSON.stringify(out).slice(0, 600);
+  };
+  const fresh = await openTabs();
+  await shot('ssh-report-no-findings');
+  await go('#/ssh');
+  await js(`const real = window.fetch; window.__realFetch = real;
+    window.fetch = async (u, o) => { const r = await real(u, o); if (!/\\/evaluation$/.test(String(u))) return r;
+      window.__nulled = (window.__nulled || 0) + 1; return new Response(JSON.stringify({ ...(await r.json()), findings: null }), { status: r.status, headers: r.headers }); }`);
+  const stored = await openTabs();
+  const nulled = await js(`const n = window.__nulled || 0; window.fetch = window.__realFetch; return n`);
+  await js(`await fetch('/api/v1/assets/${clean}', { method: 'DELETE', headers: { 'X-Requested-With': 'cipherhorizon' } })`);
+  check('E2E-H.5', 'a server that passes every check has an empty findings list and a report that opens, also from a result stored with null',
+    cleanScan.readinessLevel === 4 && Array.isArray(found) && !found.length && fresh === 'ok' && stored === 'ok' && nulled > 0,
+    JSON.stringify({ level: cleanScan.readinessLevel, found, fresh, stored, nulled }));
 }
