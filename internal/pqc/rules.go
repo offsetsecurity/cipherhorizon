@@ -30,8 +30,10 @@ type Reference struct {
 //  2. its OID lying under one of the rule's arcs, an OID subtree that the cited
 //     standard reserves for this family of algorithms;
 //  3. its name equalling, exactly and case-insensitively, one of the rule's
-//     catalogue algorithm IDs. Names are matched exactly and never by pattern, so
-//     "SHA256withRSA" or "rsa-ish" is not guessed at.
+//     catalogue algorithm IDs;
+//  4. its name being, in whole, a published spelling of one of those IDs
+//     (algo.Spelling): "SHA256withRSA" is Java's name for an RSA signature, while
+//     "rsa-ish" is nobody's name for anything and is not guessed at.
 type rule struct {
 	class     Class
 	rationale string
@@ -63,18 +65,21 @@ var (
 		"NIST CSOR algorithm registration (OIDs)",
 		"https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration",
 	}
-	refFIPS197  = Reference{"FIPS 197, Advanced Encryption Standard (AES)", "https://doi.org/10.6028/NIST.FIPS.197"}
-	refFIPS180  = Reference{"FIPS 180-4, Secure Hash Standard (SHA-2)", "https://doi.org/10.6028/NIST.FIPS.180-4"}
-	refFIPS203  = Reference{"FIPS 203, Module-Lattice-Based Key-Encapsulation Mechanism Standard (ML-KEM)", "https://doi.org/10.6028/NIST.FIPS.203"}
-	refFIPS204  = Reference{"FIPS 204, Module-Lattice-Based Digital Signature Standard (ML-DSA)", "https://doi.org/10.6028/NIST.FIPS.204"}
-	refFIPS205  = Reference{"FIPS 205, Stateless Hash-Based Digital Signature Standard (SLH-DSA)", "https://doi.org/10.6028/NIST.FIPS.205"}
-	refRFC8017  = Reference{"RFC 8017, PKCS #1 v2.2 (RSA); the 1.2.840.113549.1.1 arc is pkcs-1", "https://www.rfc-editor.org/rfc/rfc8017"}
-	refRFC3279  = Reference{"RFC 3279 (id-dsa 1.2.840.10040.4.1, dhpublicnumber 1.2.840.10046.2.1)", "https://www.rfc-editor.org/rfc/rfc3279"}
-	refRFC5480  = Reference{"RFC 5480 (id-ecPublicKey under ansi-X9-62 1.2.840.10045; id-ecDH 1.3.132.1.12)", "https://www.rfc-editor.org/rfc/rfc5480"}
-	refRFC8410  = Reference{"RFC 8410 (X25519 1.3.101.110, X448 .111, Ed25519 .112, Ed448 .113)", "https://www.rfc-editor.org/rfc/rfc8410"}
-	refRFC8439  = Reference{"RFC 8439, ChaCha20 and Poly1305 for IETF Protocols", "https://www.rfc-editor.org/rfc/rfc8439"}
-	refRFC10042 = Reference{"RFC 10042: Hybrid Post-Quantum Key Exchange with ML-KEM in the Secure Shell (SSH) Protocol", "https://www.rfc-editor.org/rfc/rfc10042"}
-	refRFC10024 = Reference{"RFC 10024: Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3", "https://www.rfc-editor.org/rfc/rfc10024"}
+	refFIPS197    = Reference{"FIPS 197, Advanced Encryption Standard (AES)", "https://doi.org/10.6028/NIST.FIPS.197"}
+	refFIPS180    = Reference{"FIPS 180-4, Secure Hash Standard (SHA-2)", "https://doi.org/10.6028/NIST.FIPS.180-4"}
+	refFIPS203    = Reference{"FIPS 203, Module-Lattice-Based Key-Encapsulation Mechanism Standard (ML-KEM)", "https://doi.org/10.6028/NIST.FIPS.203"}
+	refFIPS204    = Reference{"FIPS 204, Module-Lattice-Based Digital Signature Standard (ML-DSA)", "https://doi.org/10.6028/NIST.FIPS.204"}
+	refFIPS205    = Reference{"FIPS 205, Stateless Hash-Based Digital Signature Standard (SLH-DSA)", "https://doi.org/10.6028/NIST.FIPS.205"}
+	refRFC8017    = Reference{"RFC 8017, PKCS #1 v2.2 (RSA); the 1.2.840.113549.1.1 arc is pkcs-1", "https://www.rfc-editor.org/rfc/rfc8017"}
+	refRFC3279    = Reference{"RFC 3279 (id-dsa 1.2.840.10040.4.1, dhpublicnumber 1.2.840.10046.2.1)", "https://www.rfc-editor.org/rfc/rfc3279"}
+	refRFC5480    = Reference{"RFC 5480 (id-ecPublicKey under ansi-X9-62 1.2.840.10045; id-ecDH 1.3.132.1.12)", "https://www.rfc-editor.org/rfc/rfc5480"}
+	refCurves5480 = Reference{"RFC 5480 (the SECG named curves, 1.3.132.0)", "https://www.rfc-editor.org/rfc/rfc5480"}
+	refRFC5639    = Reference{"RFC 5639, Elliptic Curve Cryptography (ECC) Brainpool Standard Curves (1.3.36.3.3.2.8.1.1)", "https://www.rfc-editor.org/rfc/rfc5639"}
+	refPKCS3DH    = Reference{"Microsoft, CRYPT_ALGORITHM_IDENTIFIER (szOID_RSA_DH 1.2.840.113549.1.3.1, the PKCS #3 Diffie-Hellman key agreement)", "https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/ns-wincrypt-crypt_algorithm_identifier"}
+	refRFC8410    = Reference{"RFC 8410 (X25519 1.3.101.110, X448 .111, Ed25519 .112, Ed448 .113)", "https://www.rfc-editor.org/rfc/rfc8410"}
+	refRFC8439    = Reference{"RFC 8439, ChaCha20 and Poly1305 for IETF Protocols", "https://www.rfc-editor.org/rfc/rfc8439"}
+	refRFC10042   = Reference{"RFC 10042: Hybrid Post-Quantum Key Exchange with ML-KEM in the Secure Shell (SSH) Protocol", "https://www.rfc-editor.org/rfc/rfc10042"}
+	refRFC10024   = Reference{"RFC 10024: Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3", "https://www.rfc-editor.org/rfc/rfc10024"}
 )
 
 const (
@@ -104,6 +109,19 @@ var rules = []rule{
 		class: Vulnerable, rationale: whyECDLP,
 		basis: []Reference{refShor, refProosZalka, refIR8547, refRFC5480},
 		algos: []string{"ECDSA", "ECDH", "ECDH-P256", "ECDH-P384", "ECDH-P521"}, arcs: []string{"1.2.840.10045"},
+	},
+	{
+		// The PKCS #3 identifier of the same algorithm; CBOMkit writes it for Diffie-Hellman.
+		class: Vulnerable, rationale: whyFiniteDLP,
+		basis: []Reference{refShor, refIR8547, refPKCS3DH},
+		oids:  []string{"1.2.840.113549.1.3.1"},
+	},
+	{
+		// An algorithm identified only by its curve. Not the whole of 1.3.132: SEC 1's schemes
+		// arc, 1.3.132.1, also holds key-derivation functions and MACs.
+		class: Vulnerable, rationale: whyECDLP,
+		basis: []Reference{refShor, refProosZalka, refIR8547, refCurves5480, refRFC5639},
+		arcs:  []string{"1.3.132.0", "1.3.36.3.3.2.8.1.1"},
 	},
 	{
 		class: Vulnerable, rationale: whyECDLP + " Applies to the Edwards and Montgomery curves used by EdDSA and X25519/X448 as it does to the NIST curves.",

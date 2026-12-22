@@ -27,6 +27,16 @@ Nothing imported is ever read as *bound*, *loaded* or *exercised*, and an import
 
 Everything the tool can model becomes observations (algorithms, certificates with key size, TLS protocols and suites, software). Everything else is **counted by reason** on the import, never silently dropped: for example `related crypto material: password (not modelled)` or `certificate without a SHA-256 hash`. Private keys, secret keys, passwords and tokens found by another tool are counted and **not stored in the graph**.
 
+## How an imported algorithm gets its verdict
+
+The post-quantum verdict is always CipherHorizon's own, with its sources. A verdict the file states about itself is not used. An algorithm is recognised by its OID or, when the file gives none, by its name:
+
+- the names of the CycloneDX cryptography registry (`RSA-PKCS1-1.5-SHA-256-2048`, `ECDSA-secp256r1`, `FFDH`), which CBOMkit writes;
+- Java's standard names (`SHA256withRSA`, `RSA/ECB/PKCS1Padding`, `EC`);
+- common short forms with a size or curve (`RSA-2048`, `EC-secp256r1`, `AES256-GCM`, `SHA256`).
+
+The whole name has to be understood. Anything else is shown as **unknown**, never guessed: a name that only resembles an algorithm, an algorithm no cited source covers, or a hybrid the file describes only by one of its parts.
+
 ## Provenance, withdrawal, repeats
 
 Each import records the producer the document claims, its SHA-256, size, time and who sent it. Importing the same file again changes nothing. `POST /api/v1/imports/{id}/withdraw` removes what it contributed and keeps the record. Limits: 32 MiB, 64 levels of nesting, 1,000,000 values, 200,000 components, numbers of at most 64 characters with an exponent within ±400; a document over a limit is refused with the reason and nothing is stored.

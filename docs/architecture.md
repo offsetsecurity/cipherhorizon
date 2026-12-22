@@ -104,9 +104,16 @@ natively), and `TestEncodeKeepsCryptographicAssetType` asserts the type in the e
 A plain function over a finished CBOM, not a plugin. Each verdict comes from a rule with a rationale and
 citations (`TestEveryRuleIsCited`). A component matches by exact OID, then by OID subtree (an arc the
 cited standard reserves for the family, e.g. PKCS #1's `1.2.840.113549.1.1`), then by exact catalogue
-name. Nothing is matched by pattern, so `SHA256withRSA` with no OID stays **unclassified** rather than
-guessed. `TestEveryCatalogueAlgorithmIsClassified` makes it impossible to add a catalogue algorithm
-without its evidence.
+name, then by a **published spelling** of one (`algo.Spelling`): a form that the CycloneDX cryptography
+registry, Java's standard names, an RFC or IANA defines, and that accounts for the whole name. So
+`SHA256withRSA` with no OID is RSA, while `rsa-ish`, `AES-512` and a combination such as
+`MLDSA65-RSA3072-PSS-SHA512` stay **unclassified** rather than guessed.
+`TestEveryCatalogueAlgorithmIsClassified` makes it impossible to add a catalogue algorithm without its
+evidence.
+
+A component whose primitive is `combiner` is judged only by the name of a hybrid the catalogue knows: its
+OID is often that of one of its parts, which says nothing about the whole. `Annotate` removes any verdict a
+component arrived with that no rule gave it, so a document cannot supply its own.
 
 Verdicts are written to each algorithm component as `cipherhorizon:pqc:*` properties (status, rationale,
 matched-by, one `basis` per citation). A verdict is about the *algorithm*; the finding's `ProvidedBy`

@@ -73,7 +73,7 @@ stretched:
 
 | Property | On | Meaning |
 |---|---|---|
-| `pqc:status` | algorithm | `quantum-vulnerable` / `quantum-safe`, with `pqc:rationale`, `pqc:matched-by` (how the rule matched: OID, OID arc, or name) and one `pqc:basis` per citation. A verdict about the algorithm, cited to a primary source; never applied without a matching rule. |
+| `pqc:status` | algorithm | `quantum-vulnerable` / `quantum-safe`, with `pqc:rationale`, `pqc:matched-by` (how the rule matched: OID, OID arc, name, or a published spelling of a name) and one `pqc:basis` per citation. A verdict about the algorithm, cited to a primary source; never applied without a matching rule. |
 | `negotiated` | algorithm | used by the handshake a current client completed |
 | `negotiated-suite`, `negotiated-group` | protocol | the suite and group of that handshake |
 | `chain-role` | certificate | `leaf`, `intermediate`, `root` |

@@ -272,12 +272,14 @@ func importedCertificate(c cdx.Component, fp string, byRef map[string]cdx.Compon
 	return Entity{Kind: KindCertificate, Key: CertificateKey(fp), Name: name, Attrs: dropEmpty(attrs)}
 }
 
-// importedKeyAlgorithm names a key algorithm from its algorithm component, by OID first and
-// otherwise by the family the document states (1.7) or the leading word of its name.
+// importedKeyAlgorithm names a key algorithm from its algorithm component: by OID, then by its name
+// or the family the document states (1.7) when either is one this program knows or a published
+// spelling of one, so that EC-secp256r1 and RSASSA-PKCS1 reach the certificate rules as ECDSA and
+// RSA. Anything else keeps the document's own word for it.
 func importedKeyAlgorithm(a cdx.Component) (alg, curve string) {
 	oid, family := "", ""
 	if a.CryptoProperties != nil {
-		oid = a.CryptoProperties.OID
+		oid = algo.BareOID(a.CryptoProperties.OID)
 		if ap := a.CryptoProperties.AlgorithmProperties; ap != nil {
 			family = ap.AlgorithmFamily
 			curve = ap.EllipticCurve
@@ -296,6 +298,16 @@ func importedKeyAlgorithm(a cdx.Component) (alg, curve string) {
 	case "1.2.840.10040.4.1":
 		alg = "DSA"
 	}
+	for _, n := range []string{a.Name, family} {
+		if alg != "" {
+			break
+		}
+		if known, ok := algo.Lookup(n); ok {
+			alg = known.ID
+		} else if id, ok := algo.Spelling(n); ok {
+			alg = id
+		}
+	}
 	if alg == "" && family != "" {
 		alg = family
 	}
@@ -304,7 +316,25 @@ func importedKeyAlgorithm(a cdx.Component) (alg, curve string) {
 			alg = f[0]
 		}
 	}
-	return clean(alg, 64), clean(curve, 64)
+	return clean(alg, 64), clean(certificateCurve(curve), 64)
+}
+
+// certificateCurve is a curve by the name certificates are recorded with (P-256), from the names
+// CycloneDX documents use: SECG's or X9.62's, in 1.7 after the registry's family (secg/secp256r1).
+// Any other curve keeps its name.
+func certificateCurve(curve string) string {
+	bare := curve[strings.LastIndex(curve, "/")+1:]
+	switch strings.ToLower(bare) {
+	case "secp224r1", "ansip224r1", "p-224":
+		return "P-224"
+	case "secp256r1", "prime256v1", "p-256":
+		return "P-256"
+	case "secp384r1", "ansip384r1", "p-384":
+		return "P-384"
+	case "secp521r1", "ansip521r1", "p-521":
+		return "P-521"
+	}
+	return bare
 }
 
 func importedProtocol(c cdx.Component) (string, bool) {
