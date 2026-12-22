@@ -22,6 +22,14 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
   on Arm, the program starts, the server answers over HTTPS, a TLS and an SSH scan complete and the collector
   writes its CBOM; the Linux packages install and remove on Debian and Red Hat for both architectures.
 
+### Fixed
+
+- **The report of a host with no findings opens again.** When a scan of an SSH server or TLS endpoint had
+  nothing at all to report (every check passed and its keys are post-quantum, for example), the Summary,
+  Configuration and Weaknesses tabs were blank and the page said "ev.findings is null". Results already stored
+  open too, without a new scan. In the API and in `--json` output such an evaluation now has
+  `"findings": []`, not `null`. Thanks to @jeskko for the report ([#86](https://github.com/offsetsecurity/cipherhorizon/issues/86)).
+
 ## [0.11.0] - 2026-12-16
 
 ### Added

@@ -34,6 +34,8 @@ export async function render(root, { args, query, protocol = 'tls' }) {
   const loadResult = async (scan) => {
     if (!scan) { ev = rep = null; triage = {}; return; }
     [ev, rep] = await Promise.all([api.evaluation(scan.id), api.report(scan.id)]);
+    // Up to 0.11.0 an evaluation with nothing to report was stored with null in place of an empty list (#86).
+    ev.findings ||= [];
     // Triage reflects the asset's current open findings, so it's only meaningful (and only fetched) on the live result, not a historical one.
     triage = {};
     if (!viewScanId) {
