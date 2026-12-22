@@ -10,6 +10,16 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-22
+
+### Fixed
+
+- **The report of a host with no findings opens.** When a scan of an SSH server or TLS endpoint had
+  nothing at all to report (every check passed and its keys are post-quantum, for example), the Summary,
+  Configuration and Weaknesses tabs were blank and the page said "ev.findings is null". Results already stored
+  open too, without a new scan. In the API and in `--json` output such an evaluation now has
+  `"findings": []`, not `null`. Thanks to @jeskko for the report ([#86](https://github.com/offsetsecurity/cipherhorizon/issues/86)).
+
 ### Changed
 
 - **The release page says which file to download.** Its notes open with a table: the file for Windows, Debian and
@@ -21,14 +31,6 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Every download is tried before a release is published:** on Linux, Windows and macOS, each on Intel/AMD and
   on Arm, the program starts, the server answers over HTTPS, a TLS and an SSH scan complete and the collector
   writes its CBOM; the Linux packages install and remove on Debian and Red Hat for both architectures.
-
-### Fixed
-
-- **The report of a host with no findings opens again.** When a scan of an SSH server or TLS endpoint had
-  nothing at all to report (every check passed and its keys are post-quantum, for example), the Summary,
-  Configuration and Weaknesses tabs were blank and the page said "ev.findings is null". Results already stored
-  open too, without a new scan. In the API and in `--json` output such an evaluation now has
-  `"findings": []`, not `null`. Thanks to @jeskko for the report ([#86](https://github.com/offsetsecurity/cipherhorizon/issues/86)).
 
 ## [0.11.0] - 2026-12-16
 
@@ -1375,7 +1377,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Storage:** SQLite only. Up to 50 snapshots of up to 32 MiB are kept per machine; there is no overall storage
   budget yet.
 
-[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.8.0...v0.9.0
