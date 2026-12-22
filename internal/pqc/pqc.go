@@ -5,10 +5,10 @@
 // collects anything nor depends on which collector produced the document.
 //
 // The classification is evidence-based, not heuristic. A verdict exists only
-// where a rule (rules.go) has a rationale and citations, and matching is by OID
-// or by exact catalogue name. An algorithm that no rule covers is reported as
-// unclassified and left unlabelled; nothing is inferred from a name that merely
-// looks like RSA.
+// where a rule (rules.go) has a rationale and citations, and matching is by OID,
+// by exact catalogue name or by a published spelling of one (algo.Spelling). An
+// algorithm that no rule covers is reported as unclassified and left unlabelled;
+// nothing is inferred from a name that merely looks like RSA.
 //
 // A verdict is about the ALGORITHM. Whether a host actually uses it is a separate
 // question that a package inventory cannot answer; see Finding.ProvidedBy.
@@ -16,6 +16,7 @@ package pqc
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -34,7 +35,8 @@ type Finding struct {
 	Rationale string
 	Basis     []Reference
 	// MatchedBy says how the rule was found, e.g. `OID 1.2.840.113549.1.1.1`,
-	// `OID under arc 1.2.840.113549.1.1` or `name "RSA"`.
+	// `OID under arc 1.2.840.113549.1.1`, `name "RSA"` or
+	// `name "SHA256withRSA", a published spelling of RSA`.
 	MatchedBy string
 	// ProvidedBy lists the bom-refs of components that `provide` this algorithm.
 	// That is capability: the package can do this, which is not the same as the
@@ -85,6 +87,13 @@ func Analyze(bom *cdx.BOM) Report {
 			continue
 		}
 		r, how := classify(c.Name, cp.OID)
+		if cp.AlgorithmProperties != nil && cp.AlgorithmProperties.Primitive == cdx.CryptoPrimitiveCombiner {
+			// A combiner's OID or name may be that of one of its parts, which says nothing
+			// about the whole: only the name of a hybrid the catalogue knows does.
+			if r != idx.hybrids[strings.ToLower(c.Name)] {
+				r = nil
+			}
+		}
 		if r == nil {
 			rep.Unclassified = append(rep.Unclassified, c.BOMRef)
 			continue
@@ -105,10 +114,18 @@ func Analyze(bom *cdx.BOM) Report {
 // annotationPrefix is the property-name prefix Annotate owns.
 var annotationPrefix = cbom.PropertyNamespace + ":pqc:"
 
+// verdictProperties are the properties that state a verdict. A document from elsewhere may arrive
+// with them; only a finding may put them there.
+var verdictProperties = map[string]bool{
+	annotationPrefix + "status": true, annotationPrefix + "rationale": true,
+	annotationPrefix + "matched-by": true, annotationPrefix + "basis": true,
+}
+
 // Annotate writes each finding onto its component as namespaced properties
 // (status, rationale, matched-by, and one basis entry per citation), replacing
-// any earlier annotation so the call is idempotent. Components without a finding
-// are left exactly as they were.
+// any earlier annotation so the call is idempotent. A component without a finding
+// loses any verdict it arrived with, since no rule gave it one, and is otherwise
+// left as it was.
 func Annotate(bom *cdx.BOM, rep Report) {
 	if bom == nil || bom.Components == nil {
 		return
@@ -121,6 +138,7 @@ func Annotate(bom *cdx.BOM, rep Report) {
 	for i := range comps {
 		f, ok := byRef[comps[i].BOMRef]
 		if !ok {
+			dropVerdict(&comps[i])
 			continue
 		}
 		var props []cdx.Property
@@ -142,6 +160,20 @@ func Annotate(bom *cdx.BOM, rep Report) {
 		comps[i].Properties = &props
 	}
 }
+
+// dropVerdict removes the verdict properties from a component no rule covers.
+func dropVerdict(c *cdx.Component) {
+	if c.Properties == nil || !slices.ContainsFunc(*c.Properties, isVerdict) {
+		return
+	}
+	kept := slices.DeleteFunc(slices.Clone(*c.Properties), isVerdict)
+	c.Properties = &kept
+	if len(kept) == 0 {
+		c.Properties = nil
+	}
+}
+
+func isVerdict(p cdx.Property) bool { return verdictProperties[p.Name] }
 
 // Summary renders a short human-readable digest of the report for the operator.
 func (r Report) Summary() string {
@@ -166,8 +198,17 @@ func (r Report) Summary() string {
 }
 
 // classify finds the rule for an algorithm by OID, then by OID arc, then by
-// exact catalogue name, and says how it matched. nil means unclassified.
+// exact catalogue name, then by a published spelling of a catalogue name, and
+// says how it matched. nil means unclassified.
+//
+// One name goes before the OID: a hybrid the catalogue knows, when the OID is
+// that of one of its parts. A hybrid has no OID of its own, so tools that must
+// give one give a part's, and X25519MLKEM768 is not X25519.
 func classify(name, oid string) (*rule, string) {
+	oid = algo.BareOID(oid)
+	if r, ok := idx.hybrids[strings.ToLower(name)]; ok && isHybridPart(oid) {
+		return r, fmt.Sprintf("name %q", name)
+	}
 	if oid != "" {
 		if r, ok := idx.byOID[oid]; ok {
 			return r, "OID " + oid
@@ -177,11 +218,27 @@ func classify(name, oid string) (*rule, string) {
 				return a.rule, "OID under arc " + a.arc
 			}
 		}
+		if idx.unjudged[oid] {
+			return nil, "" // the OID says what it is, and the name does not overrule it
+		}
 	}
 	if r, ok := idx.byName[strings.ToLower(name)]; ok {
 		return r, fmt.Sprintf("name %q", name)
 	}
+	if id, ok := algo.Spelling(name); ok {
+		if r, ok := idx.byName[strings.ToLower(id)]; ok {
+			return r, fmt.Sprintf("name %q, a published spelling of %s", name, id)
+		}
+	}
 	return nil, ""
+}
+
+// hybridPartArcs hold every algorithm the catalogue's hybrids are made of: X25519, elliptic-curve
+// keys, curves and ECDH, and ML-KEM (the NIST CSOR's KEM arc).
+var hybridPartArcs = []string{"1.3.101.110", "1.2.840.10045", "1.3.132", "2.16.840.1.101.3.4.4"}
+
+func isHybridPart(oid string) bool {
+	return slices.ContainsFunc(hybridPartArcs, func(arc string) bool { return underArc(oid, arc) })
 }
 
 // underArc reports whether oid is arc or lies beneath it. It compares whole
@@ -200,16 +257,28 @@ var idx = buildIndex()
 type index struct {
 	byOID  map[string]*rule
 	byName map[string]*rule
-	arcs   []arcRule
+	// hybrids is the part of byName whose algorithms combine two others.
+	hybrids map[string]*rule
+	// unjudged holds the OIDs of catalogue algorithms deliberately given no verdict.
+	unjudged map[string]bool
+	arcs     []arcRule
 }
 
 func buildIndex() index {
-	ix := index{byOID: map[string]*rule{}, byName: map[string]*rule{}}
+	ix := index{byOID: map[string]*rule{}, byName: map[string]*rule{}, hybrids: map[string]*rule{}, unjudged: map[string]bool{}}
+	for _, a := range algo.All() {
+		if a.OID != "" && a.NoPQCVerdict != "" {
+			ix.unjudged[a.OID] = true
+		}
+	}
 	for i := range rules {
 		r := &rules[i]
 		for _, id := range r.algos {
 			a := algo.MustGet(id) // a rule naming an unknown algorithm is a programming error
 			ix.byName[strings.ToLower(a.ID)] = r
+			if a.Primitive == cdx.CryptoPrimitiveCombiner {
+				ix.hybrids[strings.ToLower(a.ID)] = r
+			}
 			if a.OID != "" {
 				ix.byOID[a.OID] = r
 			}

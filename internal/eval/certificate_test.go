@@ -51,6 +51,8 @@ func TestCertificateRules(t *testing.T) {
 		{"RSA of unknown size", mut(func(c *CertificateFacts) { c.KeyAlgorithm, c.KeyBits = "RSA", 0 }), nil, nil},
 		{"ECDSA 192", mut(func(c *CertificateFacts) { c.KeyBits = 192 }), []string{"CERT.WEAK-KEY"}, nil},
 		{"SHA-1 signature", mut(func(c *CertificateFacts) { c.SigName = "SHA1-RSA" }), []string{"CERT.WEAK-SIGNATURE"}, nil},
+		{"SHA-1 signature in the CycloneDX registry's spelling", mut(func(c *CertificateFacts) { c.SigName = "RSA-PKCS1-1.5-SHA-1-2048" }), []string{"CERT.WEAK-SIGNATURE"}, nil},
+		{"SHA2-128s is not SHA-1", mut(func(c *CertificateFacts) { c.SigName = "SLH-DSA-SHA2-128s" }), nil, nil},
 		{"MD5 signature", mut(func(c *CertificateFacts) { c.SigName = "MD5-RSA" }), []string{"CERT.WEAK-SIGNATURE"}, nil},
 		{"valid past 2030", mut(func(c *CertificateFacts) { c.NotAfter = time.Date(2032, 1, 1, 0, 0, 0, 0, time.UTC) }),
 			[]string{"CERT.PQ-OUTLIVES-DEPRECATION"}, map[string]Severity{"CERT.PQ-OUTLIVES-DEPRECATION": Medium}},

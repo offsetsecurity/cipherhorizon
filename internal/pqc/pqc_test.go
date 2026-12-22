@@ -156,8 +156,6 @@ func TestVerdicts(t *testing.T) {
 // merely resembles a known algorithm.
 func TestUnknownIsUnclassified(t *testing.T) {
 	for _, tc := range []struct{ name, oid string }{
-		{"SHA256withRSA", ""}, // looks like RSA; no OID, not an exact catalogue name
-		{"RSA-2048", ""},
 		{"rsa-ish", ""},
 		{"Twofish", ""},
 		{"Blowfish", "1.3.6.1.4.1.3029.1.2"},

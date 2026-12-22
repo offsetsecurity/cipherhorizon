@@ -111,7 +111,8 @@ func EvaluateCertificate(f CertificateFacts, now time.Time) []Finding {
 		weakKey(High, fmt.Sprintf("%s: ECDSA %d-bit", label, f.KeyBits))
 	}
 
-	if n := strings.ToUpper(f.SigName); strings.Contains(n, "SHA1") || strings.Contains(n, "MD5") || strings.Contains(n, "MD2") {
+	// Hyphens are dropped so the CycloneDX registry's RSA-PKCS1-1.5-SHA-1 reads like SHA1-RSA.
+	if n := strings.ToUpper(strings.ReplaceAll(f.SigName, "-", "")); strings.Contains(n, "SHA1") || strings.Contains(n, "MD5") || strings.Contains(n, "MD2") {
 		add("CERT.WEAK-SIGNATURE", "Certificate is signed with a broken hash", High, []Citation{citCABF},
 			"Reissue the certificate with a SHA-256 (or better) signature.", fmt.Sprintf("%s: signature %s", label, f.SigName))
 	}
