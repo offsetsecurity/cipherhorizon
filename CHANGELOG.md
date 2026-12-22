@@ -10,24 +10,26 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-22
+
 ### Fixed
 
-- **Imported algorithms without an OID get their verdict.** A CBOM from another tool that named an algorithm
-  `RSA-2048`, `SHA256withRSA`, `EC`, `ECDSA-secp256r1`, `EdDSA` or `AES256-GCM` and gave no OID was shown as
-  unknown. Names defined by the CycloneDX cryptography registry, Java's standard names, the RFCs and IANA are now
-  understood, when the whole name is one of them; anything else stays unknown. CBOMs already imported are judged
-  the new way without importing them again.
-- **More OIDs are recognised:** the SECG curves (such as P-521, 1.3.132.0.35), the Brainpool curves, the PKCS #3
-  identifier CBOMkit writes for Diffie-Hellman, and OIDs written with `oid:` or `urn:oid:` in front.
-- **A CBOM cannot supply its own verdict.** An imported or uploaded file that marked an algorithm CipherHorizon does
-  not know as quantum-safe, using CipherHorizon's own property, was believed in the inventory. Only a verdict from a
-  cited rule is shown now.
+- **A CBOM cannot supply its own verdict.** When an imported or uploaded file used CipherHorizon's own
+  property to call an algorithm quantum-safe, and CipherHorizon did not recognise that algorithm, the inventory
+  believed the file. Only a verdict from a cited rule is shown now.
+- **An OID is not overruled by the name beside it.** An algorithm named `SHA-256` but carrying SHA-1's OID was shown
+  as quantum-safe; it is now unknown.
 - **Certificates in imported CBOMs reach the certificate rules.** When the file named the key `EC` or
   `RSASSA-PKCS1`, the curve `secp256r1` or the signature hash `SHA-1`, the checks for a small key, a broken
   signature hash, a P-256 CA key and a certificate that outlives 2030 could be skipped. For a file already
   imported, withdraw the import and import the file again.
-- **An OID is not overruled by the name beside it.** An algorithm named `SHA-256` but carrying SHA-1's OID was shown
-  as quantum-safe; it is now unknown.
+- **Imported algorithms without an OID get their verdict.** A CBOM from another tool that named an algorithm
+  `RSA-2048`, `SHA256withRSA`, `EC`, `ECDSA-secp256r1`, `EdDSA` or `AES256-GCM` and gave no OID was shown as
+  unknown. Names defined by the CycloneDX cryptography registry, Java's standard names, the RFCs and IANA are now
+  understood, when the whole name is one of them; anything else stays unknown. CBOMs already imported are judged
+  the new way without importing them again, so the numbers in the inventory can change after the upgrade.
+- **More OIDs are recognised:** the SECG curves (such as P-521, 1.3.132.0.35), the Brainpool curves, the PKCS #3
+  identifier CBOMkit writes for Diffie-Hellman, and OIDs written with `oid:` or `urn:oid:` in front.
 - **A hybrid is not judged by one of its parts.** `X25519MLKEM768` listed with X25519's OID is quantum-safe, not
   quantum-vulnerable, and a hybrid that is described only by one part is unknown.
 
@@ -1398,7 +1400,8 @@ the CBOM/report/eval schema versions, the database) can change in a minor releas
 - **Storage:** SQLite only. Up to 50 snapshots of up to 32 MiB are kept per machine; there is no overall storage
   budget yet.
 
-[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/offsetsecurity/cipherhorizon/compare/v0.9.0...v0.10.0
